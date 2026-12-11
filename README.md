@@ -20,7 +20,7 @@ Das Tool löscht, verschiebt und markiert nichts.
 
 Mit `reply_to_id` (und `reply_all: true` für „Allen antworten“) nutzt das Tool Mails eigene Antworten-Funktion. Mail setzt Empfänger und Betreff und hängt den kompletten bisherigen Verlauf mit Formatierung an, genau wie beim Klick auf „Antworten“. Der neue Text wird oben per Einfügen (⌘V) eingesetzt, danach wird die Zwischenablage wiederhergestellt.
 
-- Dafür braucht Claude die Berechtigung unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen. Fehlt sie, öffnet sich das Antwortfenster trotzdem und der Text liegt in der Zwischenablage.
+- Dafür braucht Claude die Berechtigung unter Systemeinstellungen > Datenschutz & Sicherheit > Gerätesteuerung und Datenzugriff (in älteren macOS-Versionen „Bedienungshilfen“): „Claude“ für Claude Desktop, zusätzlich „claude.app“, wenn der Server aus Claude Code genutzt wird. Fehlt sie, öffnet sich das Antwortfenster trotzdem und der Text liegt in der Zwischenablage.
 - Antworten werden nie über das Tool gesendet: Mail gibt den Text einer solchen Antwort per Skript nicht heraus, der Sendedialog könnte ihn also nicht prüfen. Gesendet wird im Antwortfenster in Mail.
 
 ## Sicherheitsmodell

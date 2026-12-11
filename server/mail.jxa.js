@@ -98,20 +98,20 @@ function pasteIntoReply(Mail, subject, text) {
   if (!safe(() => SE.uiElementsEnabled(), false)) {
     pb.clearContents;
     pb.setStringForType($(text), $.NSPasteboardTypeString);
-    return 'clipboard';
+    return 'no_accessibility';
   }
   Mail.activate();
   var proc = SE.processes.byName('Mail');
   var ready = false;
   for (var i = 0; i < 40 && !ready; i++) {
     delay(0.25);
-    ready = safe(() => proc.frontmost() && proc.windows[0].name() === subject, false);
+    ready = safe(() => proc.frontmost() && String(proc.windows[0].name()).trim() === subject.trim(), false);
   }
   // Nie in ein fremdes Fenster einfuegen: dann bleibt der Text in der Zwischenablage
   if (!ready) {
     pb.clearContents;
     pb.setStringForType($(text), $.NSPasteboardTypeString);
-    return 'clipboard';
+    return 'window_not_ready';
   }
   var saved = savePasteboard(pb);
   pb.clearContents;
@@ -464,6 +464,7 @@ function createReply(Mail, args, bodyText) {
     draft_id: safe(() => draft.id(), null),
     native_reply: true,
     text_inserted: inserted === 'pasted',
+    insert_status: inserted,
     saved_to_drafts: saved,
     sent: false,
     subject: subject,
@@ -472,7 +473,7 @@ function createReply(Mail, args, bodyText) {
     reply_warning: replyWarning,
     note: inserted === 'pasted'
       ? 'Antwort ist in Mail als Fenster offen, Text oben eingefuegt, Verlauf unveraendert. Nichts wurde gesendet; bitte in Mail pruefen und selbst senden.'
-      : 'Antwortfenster ist offen, aber der Text konnte nicht automatisch eingefuegt werden (Bedienungshilfen-Berechtigung fuer Claude fehlt oder Fenster nicht im Vordergrund). ' +
+      : 'Antwortfenster ist offen, aber der Text konnte nicht automatisch eingefuegt werden (Berechtigung fuer Claude unter Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff fehlt, oder das Fenster war nicht im Vordergrund). ' +
         'Der Text liegt in der Zwischenablage: im Antwortfenster oben Cmd+V druecken. Nichts wurde gesendet.'
   };
 }

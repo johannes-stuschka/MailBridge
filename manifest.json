@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "apple-mail-mcp",
   "display_name": "Apple Mail (Lesen + Entwürfe)",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "description": "Liest Apple Mail, legt Entwürfe und Antworten (mit vollständigem Verlauf) an. Senden nur nach Bestätigungsdialog und Touch ID/Passwort am Mac.",
   "long_description": "Lokaler MCP-Server ohne Fremdabhängigkeiten. Greift per JavaScript for Automation auf die Mail-App zu, braucht kein Passwort und keine Netzwerkverbindung. Löscht und verschiebt nichts. Gesendet wird ausschließlich ein Entwurf, den das Tool in derselben Sitzung angelegt hat, nachdem am Mac der vollständige Text im Dialog bestätigt und Touch ID oder das Mac-Passwort eingegeben wurde.",
   "author": { "name": "Johannes Stuschka" },
