@@ -2,6 +2,15 @@
 
 Lokaler MCP-Server für Claude Desktop, der Apple Mail auf dem Mac liest, Entwürfe anlegt und auf Mails antwortet. Er kommt ohne Fremdabhängigkeiten, Passwort oder Netzwerkzugriff aus und greift über JavaScript for Automation (JXA) direkt auf die Mail-App zu.
 
+## Einrichtung: so funktioniert es
+
+1. **Installieren:** Die `.mcpb` aus den [Releases](https://github.com/johannes-stuschka/apple-mail-mcp/releases/latest) herunterladen und per Doppelklick in Claude Desktop öffnen, dann die Installation bestätigen.
+2. **Mail-Zugriff erlauben:** Beim ersten Aufruf fragt macOS, ob Claude die Mail-App steuern darf. Mit „OK“ bestätigen. Wurde das abgelehnt: Systemeinstellungen > Datenschutz & Sicherheit > Automation > Claude > Mail einschalten.
+3. **Antworten erlauben:** Damit das Tool den Antworttext ins Antwortfenster einfügen kann: Systemeinstellungen > Datenschutz & Sicherheit > **Gerätesteuerung und Datenzugriff** (in älteren macOS-Versionen „Bedienungshilfen“) öffnen und **Claude** einschalten. Wer den Server aus Claude Code nutzt, schaltet zusätzlich **claude.app** ein. Fehlt der Eintrag, über „+“ hinzufügen. Danach Claude neu starten.
+4. **Senden mit Touch ID:** Neue Mails sendet das Tool nur nach einem Bestätigungsdialog und Touch ID bzw. Mac-Passwort. Antworten sendest du selbst im Antwortfenster in Mail.
+
+Ohne Schritt 3 öffnet sich das Antwortfenster trotzdem mit dem vollständigen Verlauf, der Text liegt dann in der Zwischenablage und wird mit ⌘V eingefügt.
+
 ## Funktionen
 
 | Tool | Zweck |
