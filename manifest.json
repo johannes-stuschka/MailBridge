@@ -2,8 +2,8 @@
   "manifest_version": "0.2",
   "name": "apple-mail-mcp",
   "display_name": "Apple Mail (Lesen + Entwürfe)",
-  "version": "1.0.3",
-  "description": "Liest Apple Mail und legt Entwürfe an. Senden nur nach Bestätigungsdialog und Touch ID/Passwort am Mac.",
+  "version": "1.1.0",
+  "description": "Liest Apple Mail, legt Entwürfe und Antworten (mit vollständigem Verlauf) an. Senden nur nach Bestätigungsdialog und Touch ID/Passwort am Mac.",
   "long_description": "Lokaler MCP-Server ohne Fremdabhängigkeiten. Greift per JavaScript for Automation auf die Mail-App zu, braucht kein Passwort und keine Netzwerkverbindung. Löscht und verschiebt nichts. Gesendet wird ausschließlich ein Entwurf, den das Tool in derselben Sitzung angelegt hat, nachdem am Mac der vollständige Text im Dialog bestätigt und Touch ID oder das Mac-Passwort eingegeben wurde.",
   "author": { "name": "Johannes Stuschka" },
   "license": "MIT",
@@ -21,8 +21,8 @@
     { "name": "mail_list_messages", "description": "Neueste Mails eines Postfachs" },
     { "name": "mail_search", "description": "Suche in Betreff/Absender" },
     { "name": "mail_get_message", "description": "Mail vollständig lesen" },
-    { "name": "mail_create_draft", "description": "Entwurf anlegen (sendet nicht)" },
-    { "name": "mail_send_draft", "description": "Eigenen Entwurf senden, nur nach Dialog + Touch ID" }
+    { "name": "mail_create_draft", "description": "Entwurf oder Antwort/Allen antworten anlegen (sendet nicht)" },
+    { "name": "mail_send_draft", "description": "Eigenen neuen Entwurf senden, nur nach Dialog + Touch ID" }
   ],
   "compatibility": {
     "platforms": ["darwin"],

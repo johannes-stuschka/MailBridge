@@ -66,27 +66,60 @@ function normalizeText(s) {
     .trim();
 }
 
-// Zeilen, mit denen in Mails der aeltere Verlauf beginnt
-var HISTORY_START = [
-  /^On .{3,200} wrote:\s*$/i,
-  /^Am .{3,200} schrieb .{1,200}:\s*$/i,
-  /^-{2,}\s*(Original Message|Urspr(ü|ue)ngliche Nachricht|Forwarded message|Weitergeleitete Nachricht)\s*-{2,}\s*$/i,
-  /^(Von|From):\s.+$/
-];
-
-// Nur die neueste Nachricht zitieren: Mail liefert den Verlauf ohne Zitat-Ebenen,
-// darum wird er abgeschnitten statt falsch eingerueckt.
-function buildQuote(body) {
-  var lines = normalizeText(body).split('\n');
-  var cut = lines.length;
-  for (var i = 1; i < lines.length; i++) {
-    var l = lines[i].trim();
-    if (HISTORY_START.some(re => re.test(l))) { cut = i; break; }
+// Pasteboard sichern/wiederherstellen (alle Typen, damit z. B. kopierte Bilder nicht verloren gehen)
+function savePasteboard(pb) {
+  var saved = [];
+  var items = pb.pasteboardItems;
+  for (var i = 0; i < items.count; i++) {
+    var it = items.objectAtIndex(i);
+    var copy = $.NSPasteboardItem.alloc.init;
+    var types = it.types;
+    for (var j = 0; j < types.count; j++) {
+      var t = types.objectAtIndex(j);
+      var data = it.dataForType(t);
+      if (data) copy.setDataForType(data, t);
+    }
+    saved.push(copy);
   }
-  var kept = lines.slice(0, cut).join('\n').trim();
-  var text = kept.split('\n').map(l => l ? '> ' + l : '>').join('\n');
-  if (cut < lines.length) text += '\n>\n> [aelterer Verlauf gekuerzt]';
-  return text;
+  return saved;
+}
+
+function restorePasteboard(pb, saved) {
+  pb.clearContents;
+  if (saved.length) pb.writeObjects($(saved));
+}
+
+// Fuegt Text per Einfuegen (Cmd+V) an der Schreibmarke des vorderen Mail-Fensters ein.
+// Mail baut das Zitat nativ; per Skript gesetzter content wuerde es komplett loeschen.
+function pasteIntoReply(Mail, subject, text) {
+  ObjC.import('AppKit');
+  var pb = $.NSPasteboard.generalPasteboard;
+  var SE = Application('System Events');
+  if (!safe(() => SE.uiElementsEnabled(), false)) {
+    pb.clearContents;
+    pb.setStringForType($(text), $.NSPasteboardTypeString);
+    return 'clipboard';
+  }
+  Mail.activate();
+  var proc = SE.processes.byName('Mail');
+  var ready = false;
+  for (var i = 0; i < 40 && !ready; i++) {
+    delay(0.25);
+    ready = safe(() => proc.frontmost() && proc.windows[0].name() === subject, false);
+  }
+  // Nie in ein fremdes Fenster einfuegen: dann bleibt der Text in der Zwischenablage
+  if (!ready) {
+    pb.clearContents;
+    pb.setStringForType($(text), $.NSPasteboardTypeString);
+    return 'clipboard';
+  }
+  var saved = savePasteboard(pb);
+  pb.clearContents;
+  pb.setStringForType($(text + '\n'), $.NSPasteboardTypeString);
+  SE.keystroke('v', { using: 'command down' });
+  delay(0.7);
+  restorePasteboard(pb, saved);
+  return 'pasted';
 }
 
 function extractAddr(t) {
@@ -305,57 +338,11 @@ function dispatch(action, args) {
   }
 
   if (action === 'create_draft') {
-    var draft;
-    var quoteSuffix = null;
-    var replyWarning = null;
     var bodyText = stripInvisible(String(args.body || ''));
-    var isReply = args.reply_to_id !== undefined && args.reply_to_id !== null;
-    var subject;
-    if (isReply) {
-      var rid = parseInt(args.reply_to_id, 10);
-      var orig = getMailbox(Mail, args).messages.byId(rid);
-      if (safe(() => orig.id(), null) === null) throw new Error('Originalnachricht ' + rid + ' nicht gefunden.');
-      var origSubject = stripInvisible(safe(() => orig.subject(), ''));
-      var origSender = stripInvisible(safe(() => orig.sender(), ''));
-      var origDate = safe(() => orig.dateReceived(), null);
-      var quote = buildQuote(safe(() => orig.content(), ''));
-      var dateTxt = origDate ? origDate.toLocaleString('de-AT') : '';
-      subject = args.subject ? stripInvisible(args.subject)
-        : (/^(re|aw|antw)\s*:/i.test(origSubject) ? origSubject : 'Re: ' + origSubject);
-      quoteSuffix = '\n\nAm ' + dateTxt + ' schrieb ' + origSender + ':\n\n' + quote;
-      draft = Mail.OutgoingMessage({ subject: subject, content: bodyText + quoteSuffix, visible: true });
-      Mail.outgoingMessages.push(draft);
-
-      if (!args.to || !args.to.length) {
-        var senderAddr = extractAddr(origSender);
-        var replyToRaw = String(safe(() => orig.replyTo(), '') || '');
-        var target = replyToRaw ? extractAddr(replyToRaw) : senderAddr;
-        if (target.toLowerCase() !== senderAddr.toLowerCase()) {
-          replyWarning = 'Antwort geht an Reply-To ' + target + ', NICHT an den Absender ' + senderAddr + '.';
-        }
-        var own = [];
-        Mail.accounts().forEach(a => safe(() => a.emailAddresses(), []).forEach(e => own.push(String(e).toLowerCase())));
-        var toList = [target];
-        var ccList = [];
-        if (args.reply_all) {
-          safe(() => orig.toRecipients().map(r => r.address()), []).forEach(a => toList.push(a));
-          safe(() => orig.ccRecipients().map(r => r.address()), []).forEach(a => ccList.push(a));
-        }
-        var seen = {};
-        var clean = l => l.filter(a => {
-          var k = String(a).toLowerCase();
-          if (!k || seen[k] || own.indexOf(k) >= 0) return false;
-          seen[k] = true;
-          return true;
-        });
-        args.to = clean(toList);
-        args.cc = (args.cc || []).concat(clean(ccList));
-      }
-    } else {
-      subject = stripInvisible(String(args.subject || ''));
-      draft = Mail.OutgoingMessage({ subject: subject, content: bodyText, visible: true });
-      Mail.outgoingMessages.push(draft);
-    }
+    if (args.reply_to_id !== undefined && args.reply_to_id !== null) return createReply(Mail, args, bodyText);
+    var subject = stripInvisible(String(args.subject || ''));
+    var draft = Mail.OutgoingMessage({ subject: subject, content: bodyText, visible: true });
+    Mail.outgoingMessages.push(draft);
     if (args.from) safe(() => { draft.sender = String(args.from); return true; }, false);
     addRecipients(Mail, draft, 'to', args.to);
     addRecipients(Mail, draft, 'cc', args.cc);
@@ -367,8 +354,6 @@ function dispatch(action, args) {
       saved_to_drafts: saved,
       sent: false,
       subject: String(safe(() => draft.subject(), subject)),
-      reply_warning: replyWarning,
-      quote_suffix: quoteSuffix,
       note: 'Entwurf ist in Mail als Fenster offen. Nichts wurde gesendet.'
     };
   }
@@ -398,15 +383,6 @@ function dispatch(action, args) {
     var content = String(safe(() => d.content(), ''));
     var contentD = displayNorm(content);
     var ownD = contentD;
-    var quoteNote = '';
-    if (args.quote_suffix) {
-      var quoteD = displayNorm(args.quote_suffix);
-      if (quoteD && contentD.length >= quoteD.length &&
-          contentD.slice(contentD.length - quoteD.length) === quoteD) {
-        ownD = contentD.slice(0, contentD.length - quoteD.length).trim();
-        quoteNote = '\n\n+ unveraendertes Zitat der Originalmail (' + quoteD.length + ' Zeichen)';
-      }
-    }
     if (ownD.length > OWN_MAX_CHARS || ownD.split('\n').length > OWN_MAX_LINES) {
       throw new Error('Text zu lang fuer eine vollstaendige Vorschau (' + ownD.length + ' Zeichen, ' +
         ownD.split('\n').length + ' Zeilen; max. ' + OWN_MAX_CHARS + '/' + OWN_MAX_LINES + '). ' +
@@ -417,7 +393,6 @@ function dispatch(action, args) {
     var inv = countInvisible(content) + countInvisible(subj);
     if (inv) warnings.push(inv + ' unsichtbare Steuerzeichen im Text');
     all.forEach(a => { if (!isAscii(a)) warnings.push('Adresse mit Sonderzeichen (Verwechslungsgefahr): ' + a); });
-    if (args.reply_warning) warnings.push(String(args.reply_warning));
     if (bcc.length) warnings.push('Bcc-Empfaenger vorhanden');
     if (all.length > 5) warnings.push(all.length + ' Empfaenger');
     var attachments = safe(() => d.mailAttachments().length, 0);
@@ -430,7 +405,7 @@ function dispatch(action, args) {
       (cc.length ? 'Cc: ' + cc.join(', ') + '\n' : '') +
       (bcc.length ? 'Bcc: ' + bcc.join(', ') + '\n' : '') +
       'Betreff: ' + displayNorm(subj) + '\n\n' +
-      '--- Text (vollstaendig, ' + ownD.length + ' Zeichen) ---\n' + ownD + quoteNote;
+      '--- Text (vollstaendig, ' + ownD.length + ' Zeichen) ---\n' + ownD;
 
     var answer;
     try {
@@ -464,6 +439,42 @@ function dispatch(action, args) {
   }
 
   throw new Error('Unbekannte Aktion: ' + action);
+}
+
+// Antwort ueber Mails eigene Antworten-Funktion: Mail uebernimmt Empfaenger, Betreff (AW:/Re:)
+// und den kompletten Verlauf mit Formatierung. Der neue Text kommt oben davor.
+function createReply(Mail, args, bodyText) {
+  var rid = parseInt(args.reply_to_id, 10);
+  var orig = getMailbox(Mail, args).messages.byId(rid);
+  if (safe(() => orig.id(), null) === null) throw new Error('Originalnachricht ' + rid + ' nicht gefunden.');
+  var senderAddr = extractAddr(safe(() => orig.sender(), ''));
+  var replyTo = String(safe(() => orig.replyTo(), '') || '');
+  var replyWarning = replyTo && extractAddr(replyTo).toLowerCase() !== senderAddr.toLowerCase()
+    ? 'Antwort geht an Reply-To ' + extractAddr(replyTo) + ', NICHT an den Absender ' + senderAddr + '.' : null;
+
+  var draft = Mail.reply(orig, { openingWindow: true, replyToAll: args.reply_all === true });
+  var subject = String(safe(() => draft.subject(), ''));
+  addRecipients(Mail, draft, 'to', args.to);
+  addRecipients(Mail, draft, 'cc', args.cc);
+  addRecipients(Mail, draft, 'bcc', args.bcc);
+  var inserted = pasteIntoReply(Mail, subject, bodyText);
+  var saved = inserted === 'pasted' && safe(() => { draft.save(); return true; }, false);
+  var addr = list => safe(() => list().map(r => String(safe(() => r.address(), '?'))), []);
+  return {
+    draft_id: safe(() => draft.id(), null),
+    native_reply: true,
+    text_inserted: inserted === 'pasted',
+    saved_to_drafts: saved,
+    sent: false,
+    subject: subject,
+    to: addr(() => draft.toRecipients()),
+    cc: addr(() => draft.ccRecipients()),
+    reply_warning: replyWarning,
+    note: inserted === 'pasted'
+      ? 'Antwort ist in Mail als Fenster offen, Text oben eingefuegt, Verlauf unveraendert. Nichts wurde gesendet; bitte in Mail pruefen und selbst senden.'
+      : 'Antwortfenster ist offen, aber der Text konnte nicht automatisch eingefuegt werden (Bedienungshilfen-Berechtigung fuer Claude fehlt oder Fenster nicht im Vordergrund). ' +
+        'Der Text liegt in der Zwischenablage: im Antwortfenster oben Cmd+V druecken. Nichts wurde gesendet.'
+  };
 }
 
 function addRecipients(Mail, draft, kind, list) {
