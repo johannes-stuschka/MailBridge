@@ -34,9 +34,11 @@ final class SetupModel: ObservableObject {
     init() {
         bundledVersion = Self.readBundledVersion() ?? "?"
         launchAtLogin = SMAppService.mainApp.status == .enabled
-        // Andere Programme starten die Kopie: nach einem App-Update mitziehen
-        if FileManager.default.fileExists(atPath: Paths.serverCopy.path) { try? Self.copyServer() }
         refresh()
+        // Andere Programme starten die Kopie: nach einem App-Update mitziehen oder wiederherstellen
+        if FileManager.default.fileExists(atPath: Paths.serverCopy.path) || otherClients.contains(where: { $0.configured }) {
+            try? Self.copyServer()
+        }
     }
 
     // MARK: - Anzeige
@@ -276,8 +278,12 @@ final class SetupModel: ObservableObject {
         guard let src = Paths.bundledMCP else { throw SetupError("Server files are missing from the app.") }
         let fm = FileManager.default
         try fm.createDirectory(at: Paths.appSupport, withIntermediateDirectories: true)
+        // Erst vollständig kopieren, dann tauschen: scheitert das Kopieren, bleibt der alte Server nutzbar
+        let fresh = Paths.serverCopy.appendingPathExtension("new")
+        try? fm.removeItem(at: fresh)
+        try fm.copyItem(at: src, to: fresh)
         if fm.fileExists(atPath: Paths.serverCopy.path) { try fm.removeItem(at: Paths.serverCopy) }
-        try fm.copyItem(at: src, to: Paths.serverCopy)
+        try fm.moveItem(at: fresh, to: Paths.serverCopy)
     }
 
     /// Vergleicht Versionsnummern wie 1.2.0 und 1.10.1 (−1, 0, 1)
