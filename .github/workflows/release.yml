@@ -1,0 +1,45 @@
+# Builds app and Claude extension. Only a version tag (v1.2.3) publishes a release.
+name: Build and release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check versions
+        run: |
+          VERSION="$(plutil -extract version raw -o - manifest.json)"
+          grep -q "version: '$VERSION'" server/index.js || { echo "server/index.js does not match manifest.json ($VERSION)"; exit 1; }
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $VERSION"; exit 1
+          fi
+
+      - name: Test
+        run: node --check server/index.js && MenuBarApp/test.sh
+
+      - name: Build
+        run: |
+          MenuBarApp/build.sh
+          ditto -c -k --norsrc --keepParent MenuBarApp/build/MailBridge.app MailBridge.zip
+          ditto -c -k --norsrc MenuBarApp/build/MailBridge.app/Contents/Resources/mcp MailBridge.mcpb
+          mkdir check && ditto -x -k MailBridge.zip check && codesign --verify --strict --deep check/MailBridge.app
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" MailBridge.zip MailBridge.mcpb --verify-tag --title "MailBridge ${GITHUB_REF_NAME#v}" --generate-notes --notes "**New here?** Download \`MailBridge.zip\`, unzip it and move MailBridge to your Applications folder. MailBridge is not notarized by Apple, so macOS blocks the first launch: open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once.
+
+          **Already using MailBridge?** Click Update in the menu bar app."
