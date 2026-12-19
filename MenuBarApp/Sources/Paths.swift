@@ -7,11 +7,10 @@ enum Paths {
 
     /// Claude Desktop
     static let claudeSupport = appSupport.appendingPathComponent("Claude", isDirectory: true)
-    static let claudeConfig = claudeSupport.appendingPathComponent("claude_desktop_config.json")
     static let claudeExtensions = claudeSupport.appendingPathComponent("Claude Extensions", isDirectory: true)
     static let claudeBundleIDs = ["com.anthropic.claudefordesktop", "com.anthropic.claude"]
 
-    /// Kopie des Servers fuer die Einrichtung ohne Erweiterung (claude_desktop_config.json, Claude Code)
+    /// Kopie des Servers fuer die alle Programme ausser Claude Desktop
     static let serverCopy = appSupport.appendingPathComponent("MailBridge", isDirectory: true)
     static var serverCopyEntry: URL { serverCopy.appendingPathComponent("server/index.js") }
 
@@ -19,7 +18,7 @@ enum Paths {
     static var bundledMCP: URL? { Bundle.main.resourceURL?.appendingPathComponent("mcp", isDirectory: true) }
     static var bundledScript: URL? { bundledMCP?.appendingPathComponent("server/mail.jxa.js") }
 
-    /// Name des Eintrags in claude_desktop_config.json
+    /// Name des Eintrags in den Config-Dateien
     static let configKey = "mailbridge"
     /// Interne Kennung der Erweiterung: nicht umbenennen, sonst installiert Claude sie doppelt statt als Update
     static let extensionName = "apple-mail-mcp"

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>de</string>
+	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>MailBridge</string>
 	<key>CFBundleIdentifier</key>
@@ -25,6 +25,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Zum Testen, ob Apple Mail per Skript erreichbar ist.</string>
+	<string>Checks whether MailBridge can reach Apple Mail.</string>
 </dict>
 </plist>

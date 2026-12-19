@@ -5,6 +5,8 @@ struct AIClient: Identifiable, Sendable {
     enum Format: Sendable, Equatable {
         case json(key: String)
         case toml
+        /// Claude Code schreibt seine Datei laufend selbst, darum nur über die eigene CLI ändern
+        case claudeCLI
     }
 
     let name: String
@@ -13,7 +15,15 @@ struct AIClient: Identifiable, Sendable {
     let format: Format
     var id: String { name }
 
+    /// Pfad der Claude-Code-CLI, sonst nil
+    var executable: String? {
+        guard format == .claudeCLI else { return nil }
+        return [Paths.home.path + "/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     static let all: [AIClient] = [
+        AIClient(name: "Claude Code", bundleIDs: [], config: Paths.home.appendingPathComponent(".claude.json"), format: .claudeCLI),
         AIClient(name: "Cursor", bundleIDs: ["com.todesktop.230313mzl4w4u92"],
                  config: Paths.home.appendingPathComponent(".cursor/mcp.json"), format: .json(key: "mcpServers")),
         AIClient(name: "VS Code", bundleIDs: ["com.microsoft.VSCode"],
@@ -27,7 +37,9 @@ struct AIClient: Identifiable, Sendable {
 
     func isConfigured() -> Bool {
         switch format {
-        case .json(let key):
+        case .json, .claudeCLI:
+            var key = "mcpServers"
+            if case .json(let k) = format { key = k }
             guard let cfg = try? ConfigFile.readJSON(config) else { return false }
             return (cfg[key] as? [String: Any])?[Paths.configKey] != nil
         case .toml:
@@ -43,6 +55,8 @@ struct AIClient: Identifiable, Sendable {
         case .toml:
             let old = FileManager.default.fileExists(atPath: config.path) ? try String(contentsOf: config, encoding: .utf8) : ""
             try ConfigFile.write(Data(ConfigFile.tomlAdding(old, node: node, script: script).utf8), to: config)
+        case .claudeCLI:
+            try runCLI(["mcp", "add", "--scope", "user", Paths.configKey, "--", node, script])
         }
     }
 
@@ -53,7 +67,16 @@ struct AIClient: Identifiable, Sendable {
         case .toml:
             let old = try String(contentsOf: config, encoding: .utf8)
             try ConfigFile.write(Data(ConfigFile.tomlRemoving(old).utf8), to: config)
+        case .claudeCLI:
+            try runCLI(["mcp", "remove", "--scope", "user", Paths.configKey])
         }
+    }
+
+    private func runCLI(_ args: [String]) throws {
+        guard let executable else { throw SetupError("Claude Code not found.") }
+        // Login-Shell, weil eine per npm installierte CLI node im PATH braucht
+        let r = Shell.run("/bin/zsh", ["-lc", "exec \"$0\" \"$@\"", executable] + args, timeout: 30)
+        guard r.ok else { throw SetupError((r.stderr.isEmpty ? r.stdout : r.stderr).trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 }
 
@@ -64,7 +87,7 @@ enum ConfigFile {
         let data = try Data(contentsOf: url)
         if data.isEmpty { return [:] }
         guard let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw SetupError("\(url.lastPathComponent) ist kein reines JSON (z. B. wegen Kommentaren). Die Datei wurde nicht verändert. Bitte die Standard-Config kopieren und von Hand eintragen.")
+            throw SetupError("\(url.lastPathComponent) is not plain JSON (comments?). Nothing was changed. Copy the config and add it by hand.")
         }
         return parsed
     }
@@ -72,7 +95,7 @@ enum ConfigFile {
     static func updateJSON(_ url: URL, key: String, _ change: (inout [String: Any]) -> Void) throws {
         var cfg = try readJSON(url)
         if let existing = cfg[key], !(existing is [String: Any]) {
-            throw SetupError("„\(key)“ in \(url.lastPathComponent) hat ein unerwartetes Format. Die Datei wurde nicht verändert.")
+            throw SetupError("“\(key)” in \(url.lastPathComponent) has an unexpected format. Nothing was changed.")
         }
         var servers = cfg[key] as? [String: Any] ?? [:]
         change(&servers)
