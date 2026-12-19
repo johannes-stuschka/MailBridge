@@ -5,11 +5,9 @@ struct AppleMailMCPApp: App {
     @StateObject private var model = SetupModel()
 
     var body: some Scene {
-        MenuBarExtra {
+        MenuBarExtra("Apple Mail MCP", systemImage: model.menuBarSymbol) {
             ContentView()
                 .environmentObject(model)
-        } label: {
-            Image(systemName: model.menuBarSymbol)
         }
         .menuBarExtraStyle(.window)
     }

@@ -42,9 +42,10 @@ Mit `reply_to_id` (und `reply_all: true` für „Allen antworten“) nutzt das T
 
 - `body` ersetzt den eigenen Text oberhalb des Verlaufs (`body_mode: "replace"`) oder setzt neuen Text davor (`"prepend"`). Zitierter Verlauf, weitergeleitete Mail und die Mail-Signatur bleiben unverändert.
 - `subject` ändert den Betreff, `to`/`cc`/`bcc` fügen Empfänger hinzu, `remove_recipients` entfernt Adressen.
-- Gespeicherte Entwürfe werden dafür in Mail geöffnet (wie Doppelklick) und danach wieder gespeichert.
+- Gespeicherte Entwürfe werden dafür kurz in Mail geöffnet, gesichert und wieder geschlossen. Danach haben sie eine neue `saved_draft_id`. Entwürfe ohne Betreff oder mit schon offenem Fenster lehnt das Tool ab.
+- Der Mac muss entsperrt sein, weil das Entwurfsfenster kurz in den Vordergrund kommt. Maus und Tastatur so lange nicht benutzen.
 
-So funktioniert der Text-Austausch: Mail gibt den Text von Antworten per Skript nicht heraus, und per Skript gesetzter Text löscht den Verlauf. Darum liest das Tool den Text über die Bedienungshilfen (Markieren und Kopieren im Entwurfsfenster), trennt eigenen Text, Signatur und Verlauf (an Zeilen wie „Am … schrieb …:“), markiert zeilenweise genau den eigenen Text und fügt den neuen ein. Passt die Markierung nicht exakt, bricht es ab, bevor etwas verändert wird. Danach prüft es, ob der Verlauf noch identisch ist, und meldet das im Ergebnis (`quote_intact`). Die Zwischenablage wird wiederhergestellt. Nur bei neuen Entwürfen, die das Tool in derselben Sitzung angelegt hat (ohne Verlauf), wird der Text direkt per Skript gesetzt.
+So funktioniert der Text-Austausch: Mail gibt den Text von Antworten per Skript nicht heraus, und per Skript gesetzter Text löscht den Verlauf. Darum liest das Tool den Text über die Bedienungshilfen (Markieren und Kopieren im Entwurfsfenster), trennt eigenen Text und Verlauf (an Zeilen wie „Am … schrieb …:“), markiert zeilenweise genau den eigenen Text und fügt den neuen ein. Passt die Markierung nicht exakt, bricht es ab, bevor etwas verändert wird. Danach prüft es, ob Verlauf und Signatur noch identisch sind, und meldet das im Ergebnis (`quote_intact`). Die Zwischenablage wird wiederhergestellt. Eine Signatur wird über das Auswahlfeld „Signatur“ kurz abgewählt und danach wieder eingesetzt, damit sie nicht als eigener Text gilt.
 
 Voraussetzung ist dieselbe Berechtigung wie für Antworten (Gerätesteuerung und Datenzugriff). Während der Bearbeitung kurz nicht tippen, weil das Tool im Mail-Fenster Tasten drückt.
 
@@ -71,7 +72,7 @@ Ob Claude selbst die Berechtigungen hat, kann die App nicht auslesen (macOS gibt
 
 Mail-Inhalte stammen von Dritten und können versuchen, das Modell zu steuern (Prompt-Injection). Deshalb liegt die Sendefreigabe außerhalb des Modells:
 
-- Gesendet werden nur neue Entwürfe (keine Antworten), die der Server in derselben Sitzung angelegt hat. Prüfdaten wie der Betreff kommen vom Server, nicht vom Modell.
+- Gesendet werden nur neue Entwürfe (keine Antworten), die der Server in derselben Sitzung angelegt hat. Prüfdaten wie der Betreff kommen vom Server, nicht vom Modell. Nach einer Textänderung mit `mail_update_draft` ist das Senden über das Tool gesperrt: Mail meldet Skripten dann noch den alten Text, die Vorschau wäre falsch.
 - Vor dem Senden zeigt Mail einen Dialog mit Absender, allen Empfängern (inkl. Bcc) und dem vollständigen Text. Leerzeilen-Blöcke werden zusammengefasst und unsichtbare Zeichen entfernt. Texte über 1.500 Zeichen oder 35 Zeilen werden nicht über das Tool gesendet.
 - Danach ist Touch ID oder das Mac-Passwort nötig. Schlägt die Abfrage fehl, wird nicht gesendet (fail closed).
 - Wird der Entwurf während der Bestätigung verändert, wird nicht gesendet.
