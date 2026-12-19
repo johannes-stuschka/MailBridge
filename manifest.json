@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "mailbridge",
   "display_name": "MailBridge",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "icon": "icon.png",
   "description": "Reads Apple Mail, creates drafts and replies (with full history) and edits drafts. Sends only after a confirmation dialog and Touch ID/password on your Mac.",
   "long_description": "Local MCP server without third-party dependencies. Talks to the Mail app through JavaScript for Automation, needs no password and no network connection. Never deletes or moves anything. It only sends a draft the tool created in the same session, after you confirm the full text in a dialog on your Mac and authenticate with Touch ID or your Mac password.",
