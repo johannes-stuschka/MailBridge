@@ -596,10 +596,12 @@ function mailSignatures(Mail) {
 }
 
 // Wartet, bis das vordere Mail-Fenster den erwarteten Titel hat
-function waitFrontWindow(proc, title, seconds) {
+// viewer: Lesefenster, dessen Titel "<Betreff> — <Postfach>" lautet
+function waitFrontWindow(proc, title, seconds, viewer) {
   var want = String(title).trim();
   for (var i = 0; i < seconds * 4; i++) {
-    if (safe(() => proc.frontmost() && String(proc.windows[0].name()).trim() === want, false)) return true;
+    var name = safe(() => proc.frontmost() ? String(proc.windows[0].name()).trim() : null, null);
+    if (name !== null && (viewer ? name.indexOf(want + ' — ') === 0 : name === want)) return true;
     delay(0.25);
   }
   return false;
@@ -618,6 +620,17 @@ function raiseWindow(Mail, SE, proc, title) {
   }
   Mail.activate();
   return waitFrontWindow(proc, title, 5);
+}
+
+function clickMenuItem(proc, names) {
+  var bars = safe(() => proc.menuBars[0].menuBarItems(), []);
+  for (var i = 0; i < bars.length; i++) {
+    for (var j = 0; j < names.length; j++) {
+      var item = bars[i].menus[0].menuItems.byName(names[j]);
+      if (safe(() => item.enabled(), false)) return safe(() => { item.click(); return true; }, false);
+    }
+  }
+  return false;
 }
 
 function findRole(el, role, depth) {
@@ -747,7 +760,8 @@ function editBodyViaUI(Mail, SE, proc, pb, title, newText, mode) {
 }
 
 // Oeffnet einen gespeicherten Entwurf aus dem Postfach "Entwuerfe" als bearbeitbares Fenster
-// (wie Doppelklick bzw. Nachricht > Erneut senden, Cmd+Shift+D) und liefert die outgoing message.
+// und liefert die outgoing message. Nie per Cmd+Shift+D: in einem Entwurfsfenster ist das "Senden".
+// Darum der Menuepunkt "Erneut senden" ueber seinen Namen; er oeffnet nur ein Fenster zum Bearbeiten.
 function openSavedDraft(Mail, SE, proc, id) {
   var msg = draftsMailbox(Mail).messages.byId(id);
   if (safe(() => msg.id(), null) === null) {
@@ -757,8 +771,11 @@ function openSavedDraft(Mail, SE, proc, id) {
   var before = safe(() => Mail.outgoingMessages.id(), []);
   Mail.open(msg);
   Mail.activate();
-  if (!waitFrontWindow(proc, subject, 6)) throw new Error('Entwurf konnte in Mail nicht geoeffnet werden.');
-  SE.keystroke('d', { using: ['command down', 'shift down'] });
+  if (!waitFrontWindow(proc, subject, 6, true)) throw new Error('Entwurf konnte in Mail nicht geoeffnet werden (Bildschirm gesperrt?).');
+  if (!clickMenuItem(proc, ['Erneut senden', 'Send Again'])) {
+    throw new Error('Menuepunkt "Erneut senden" in Mail nicht verfuegbar. Bitte den Entwurf in Mail per Doppelklick oeffnen ' +
+      'und danach mail_list_drafts erneut aufrufen.');
+  }
   for (var i = 0; i < 40; i++) {
     delay(0.25);
     var now = safe(() => Mail.outgoingMessages.id(), []);
@@ -819,14 +836,7 @@ function updateDraft(Mail, args) {
   if (args.body !== undefined && args.body !== null) {
     var text = stripInvisible(String(args.body));
     var mode = args.body_mode === 'prepend' ? 'prepend' : 'replace';
-    if (args.own_new_draft === true) {
-      // Neuer Entwurf aus dieser Sitzung: kein Verlauf vorhanden, Text direkt per Skript setzen
-      var old = String(safe(() => d.content(), '') || '');
-      var ok = safe(() => { d.content = mode === 'prepend' && old.trim() ? text + '\n\n' + old : text; return true; }, false);
-      result.body_updated = ok;
-      result.body_method = 'script';
-      if (!ok) warnings.push('Text konnte nicht gesetzt werden.');
-    } else if (!axOk) {
+    if (!axOk) {
       result.body_updated = false;
       result.body_method = 'none';
       warnings.push('Text nicht geaendert: Ohne Berechtigung unter Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff ' +

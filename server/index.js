@@ -344,12 +344,6 @@ async function handle(msg) {
           // Pruefdaten kommen vom Server, nicht vom Modell
           callArgs = { draft_id: args.draft_id, expected_subject: createdDrafts.get(args.draft_id).subject };
         }
-        if (name === 'mail_update_draft') {
-          // Nur selbst angelegte neue Entwuerfe haben sicher keinen Verlauf: dort Text direkt setzen
-          callArgs = Object.assign({}, args, {
-            own_new_draft: Number.isInteger(args.draft_id) && createdDrafts.has(args.draft_id)
-          });
-        }
         let data = await runMail(action, callArgs);
         if (name === 'mail_create_draft') {
           draftsCreated++;
