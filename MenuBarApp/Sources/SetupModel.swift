@@ -53,6 +53,20 @@ final class SetupModel: ObservableObject {
 
     // MARK: - Update
 
+    func checkForUpdates() {
+        busy = true
+        message = nil
+        Task {
+            do {
+                update = try await Updater.check(current: bundledVersion)
+                if update == nil { message = "MailBridge \(bundledVersion) is up to date." }
+            } catch {
+                message = "Could not check for updates: \(error.localizedDescription)"
+            }
+            busy = false
+        }
+    }
+
     func installUpdate() {
         guard let update else { return }
         busy = true
