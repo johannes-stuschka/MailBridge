@@ -2,9 +2,9 @@
   "manifest_version": "0.2",
   "name": "apple-mail-mcp",
   "display_name": "MailBridge",
-  "version": "1.2.1",
-  "description": "Liest Apple Mail, legt Entwürfe und Antworten (mit vollständigem Verlauf) an und bearbeitet Entwürfe. Senden nur nach Bestätigungsdialog und Touch ID/Passwort am Mac.",
-  "long_description": "Lokaler MCP-Server ohne Fremdabhängigkeiten. Greift per JavaScript for Automation auf die Mail-App zu, braucht kein Passwort und keine Netzwerkverbindung. Löscht und verschiebt nichts. Gesendet wird ausschließlich ein Entwurf, den das Tool in derselben Sitzung angelegt hat, nachdem am Mac der vollständige Text im Dialog bestätigt und Touch ID oder das Mac-Passwort eingegeben wurde.",
+  "version": "1.2.2",
+  "description": "Reads Apple Mail, creates drafts and replies (with full history) and edits drafts. Sends only after a confirmation dialog and Touch ID/password on your Mac.",
+  "long_description": "Local MCP server without third-party dependencies. Talks to the Mail app through JavaScript for Automation, needs no password and no network connection. Never deletes or moves anything. It only sends a draft the tool created in the same session, after you confirm the full text in a dialog on your Mac and authenticate with Touch ID or your Mac password.",
   "author": { "name": "Johannes Stuschka" },
   "license": "MIT",
   "server": {
@@ -16,15 +16,15 @@
     }
   },
   "tools": [
-    { "name": "mail_list_accounts", "description": "Konten auflisten" },
-    { "name": "mail_list_mailboxes", "description": "Postfächer auflisten" },
-    { "name": "mail_list_messages", "description": "Neueste Mails eines Postfachs" },
-    { "name": "mail_search", "description": "Suche in Betreff/Absender" },
-    { "name": "mail_get_message", "description": "Mail vollständig lesen" },
-    { "name": "mail_create_draft", "description": "Entwurf oder Antwort/Allen antworten anlegen (sendet nicht)" },
-    { "name": "mail_list_drafts", "description": "Offene und gespeicherte Entwuerfe auflisten" },
-    { "name": "mail_update_draft", "description": "Entwurf bearbeiten (Text, Betreff, Empfaenger), Verlauf bleibt erhalten" },
-    { "name": "mail_send_draft", "description": "Eigenen neuen Entwurf senden, nur nach Dialog + Touch ID" }
+    { "name": "mail_list_accounts", "description": "List accounts" },
+    { "name": "mail_list_mailboxes", "description": "List mailboxes" },
+    { "name": "mail_list_messages", "description": "Newest mails of a mailbox" },
+    { "name": "mail_search", "description": "Search subject/sender" },
+    { "name": "mail_get_message", "description": "Read a complete mail" },
+    { "name": "mail_create_draft", "description": "Create a draft, reply or reply-all (does not send)" },
+    { "name": "mail_list_drafts", "description": "List open and saved drafts" },
+    { "name": "mail_update_draft", "description": "Edit a draft (text, subject, recipients), history stays intact" },
+    { "name": "mail_send_draft", "description": "Send an own new draft, only after dialog + Touch ID" }
   ],
   "compatibility": {
     "platforms": ["darwin"],

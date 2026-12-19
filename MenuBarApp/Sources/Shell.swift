@@ -40,7 +40,7 @@ enum Shell {
         if p.isRunning {
             p.terminate()
             group.wait()
-            return ShellResult(status: -2, stdout: "", stderr: "Zeitüberschreitung")
+            return ShellResult(status: -2, stdout: "", stderr: "Timed out")
         }
         group.wait()
         return ShellResult(

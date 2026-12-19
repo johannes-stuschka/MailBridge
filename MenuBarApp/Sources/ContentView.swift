@@ -2,17 +2,14 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: SetupModel
-    @State private var showAdvanced = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Divider()
-            statusSection
+            appsSection
             Divider()
-            setupSection
-            Divider()
-            otherClientsSection
+            mailSection
             Divider()
             permissionSection
             if let msg = model.message {
@@ -27,136 +24,117 @@ struct ContentView: View {
             footer
         }
         .padding(14)
-        .frame(width: 360)
+        .frame(width: 320)
         .background(MenuBarPin())
         .onAppear { model.refresh() }
+        .onDisappear { if !model.busy { model.message = nil } }
     }
 
     private var header: some View {
-        HStack {
-            Image(systemName: "envelope")
-                .font(.title2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("MailBridge").font(.headline)
-                Text("Server-Version \(model.bundledVersion)").font(.caption).foregroundStyle(.secondary)
-            }
+        HStack(spacing: 8) {
+            Image(systemName: "envelope").font(.title2)
+            Text("MailBridge").font(.headline)
+            Text(model.bundledVersion).font(.caption).foregroundStyle(.secondary)
             Spacer()
             if model.busy { ProgressView().controlSize(.small) }
         }
     }
 
-    private var statusSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            StatusRow(check: model.claude)
-            StatusRow(check: model.extensionCheck)
-            if model.configEntryPresent || model.installedExtension == nil {
-                StatusRow(check: model.configCheck)
-            }
-            StatusRow(check: model.mailCheck)
-        }
-    }
-
-    private var setupSection: some View {
+    private var appsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Claude Desktop").font(.subheadline.bold())
-            Button(model.installButtonTitle) { model.installExtension() }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.busy || !model.claudeInstalled)
-            HStack {
-                Button("Mail testen") { model.testMail() }
-                Button("Claude neu starten") { model.restartClaude() }
-                    .disabled(!model.claudeInstalled)
-            }
-            .disabled(model.busy)
-
-            DisclosureGroup("Erweitert", isExpanded: $showAdvanced) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Ohne Erweiterung, über claude_desktop_config.json (braucht Node.js). Nur eine der beiden Varianten nutzen.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("In Config eintragen") { model.installViaConfig() }
-                        Button("Aus Config entfernen") { model.removeConfigEntry() }
-                            .disabled(!model.configEntryPresent)
-                    }
-                }
-                .disabled(model.busy)
-                .padding(.top, 4)
-            }
-        }
-    }
-
-    private var otherClientsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Andere KI-Programme").font(.subheadline.bold())
+            Text("Apps").font(.subheadline.bold())
+            if model.claudeInstalled { claudeRow }
             ForEach(model.otherClients, id: \.client.id) { item in
-                HStack {
-                    StatusRow(check: Check(state: item.configured ? .ok : .unknown, text: item.client.name))
-                    Spacer()
-                    Button(item.configured ? "Entfernen" : "Einrichten") {
+                Row(state: item.configured ? .ok : .unknown, title: item.client.name) {
+                    Button(item.configured ? "Remove" : "Add") {
                         model.toggleClient(item.client, configured: item.configured)
                     }
-                    .accessibilityLabel("\(item.client.name) \(item.configured ? "entfernen" : "einrichten")")
+                    .accessibilityLabel("\(item.configured ? "Remove from" : "Add to") \(item.client.name)")
                 }
             }
-            HStack {
-                Button("Claude-Code-Befehl kopieren") { model.copyClaudeCodeCommand() }
-                Button("Standard-Config kopieren") { model.copyStandardConfig() }
+            Row(state: nil, title: "Other app") {
+                Button("Copy Config") { model.copyStandardConfig() }
+                    .help("Works with any app that supports local MCP servers")
             }
-            Text("Braucht Node.js. Die Standard-Config passt für jedes Programm, das lokale MCP-Server unterstützt.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .disabled(model.busy)
     }
 
+    private var claudeRow: some View {
+        Row(state: model.extensionCurrent ? .ok : model.installedExtension == nil ? .unknown : .warning, title: "Claude Desktop") {
+            if model.extensionCurrent {
+                Menu("Options") {
+                    Button("Restart Claude") { model.restartClaude() }
+                    Button("Reinstall Extension") { model.installExtension() }
+                }
+                .fixedSize()
+            } else {
+                Button(model.installedExtension == nil ? "Add" : "Update") { model.installExtension() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private var mailSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Apple Mail").font(.subheadline.bold())
+            Row(state: model.mailCheck.state, title: model.mailCheck.text) {
+                Button("Test") { model.testMail() }.disabled(model.busy)
+            }
+        }
+    }
+
     private var permissionSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Berechtigungen").font(.subheadline.bold())
-            Text("1. Automation: dein KI-Programm (z. B. „Claude“) > „Mail“ einschalten. macOS fragt beim ersten Aufruf.")
-                .font(.caption).fixedSize(horizontal: false, vertical: true)
-            Text("2. Gerätesteuerung und Datenzugriff (Bedienungshilfen): dein KI-Programm einschalten, für Claude Code zusätzlich „claude.app“. Nötig für Antworten und zum Bearbeiten von Entwürfen. Danach das Programm neu starten.")
-                .font(.caption).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Automation öffnen") { model.openAutomationSettings() }
-                Button("Gerätesteuerung öffnen") { model.openAccessibilitySettings() }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Permissions").font(.subheadline.bold())
+            Text("Turn on your AI app in both, then restart it.")
+                .font(.caption).foregroundStyle(.secondary)
+            Row(state: nil, title: "Automation", detail: "Read mail, create drafts") {
+                Button("Open") { model.openAutomationSettings() }.accessibilityLabel("Open Automation settings")
+            }
+            Row(state: nil, title: "Accessibility", detail: "Reply and edit drafts") {
+                Button("Open") { model.openAccessibilitySettings() }.accessibilityLabel("Open Accessibility settings")
             }
         }
     }
 
     private var footer: some View {
         HStack {
-            Toggle("Bei Anmeldung starten", isOn: Binding(
+            Toggle("Launch at login", isOn: Binding(
                 get: { model.launchAtLogin },
                 set: { model.setLaunchAtLogin($0) }
             ))
             .toggleStyle(.checkbox)
             .font(.caption)
             Spacer()
-            Button {
-                model.message = nil
-                model.refresh()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .help("Status aktualisieren")
-            Button("Beenden") { NSApplication.shared.terminate(nil) }
+            Button("Quit") { NSApplication.shared.terminate(nil) }
         }
     }
 }
 
-struct StatusRow: View {
-    let check: Check
+/// Eine Zeile: Statussymbol, Name, Aktion rechts
+struct Row<Action: View>: View {
+    let state: CheckState?
+    let title: String
+    var detail: String?
+    @ViewBuilder let action: Action
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(color)
-            Text(check.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 8) {
+            if let state {
+                Image(systemName: symbol(state)).foregroundStyle(color(state)).accessibilityLabel(label(state))
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            action
         }
     }
 
-    private var symbol: String {
-        switch check.state {
+    private func symbol(_ state: CheckState) -> String {
+        switch state {
         case .ok: return "checkmark.circle.fill"
         case .warning: return "exclamationmark.triangle.fill"
         case .error: return "xmark.octagon.fill"
@@ -164,8 +142,17 @@ struct StatusRow: View {
         }
     }
 
-    private var color: Color {
-        switch check.state {
+    private func label(_ state: CheckState) -> String {
+        switch state {
+        case .ok: return "Ready"
+        case .warning: return "Needs attention"
+        case .error: return "Error"
+        case .unknown: return "Not set up"
+        }
+    }
+
+    private func color(_ state: CheckState) -> Color {
+        switch state {
         case .ok: return .green
         case .warning: return .orange
         case .error: return .red
