@@ -12,6 +12,8 @@ struct ContentView: View {
             Divider()
             setupSection
             Divider()
+            otherClientsSection
+            Divider()
             permissionSection
             if let msg = model.message {
                 Text(msg)
@@ -56,7 +58,7 @@ struct ContentView: View {
 
     private var setupSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Einrichten").font(.subheadline.bold())
+            Text("Claude Desktop").font(.subheadline.bold())
             Button(model.installButtonTitle) { model.installExtension() }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.busy || !model.claudeInstalled)
@@ -77,7 +79,6 @@ struct ContentView: View {
                         Button("Aus Config entfernen") { model.removeConfigEntry() }
                             .disabled(!model.configEntryPresent)
                     }
-                    Button("Befehl für Claude Code kopieren") { model.copyClaudeCodeCommand() }
                 }
                 .disabled(model.busy)
                 .padding(.top, 4)
@@ -85,12 +86,36 @@ struct ContentView: View {
         }
     }
 
+    private var otherClientsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Andere KI-Programme").font(.subheadline.bold())
+            ForEach(model.otherClients, id: \.client.id) { item in
+                HStack {
+                    StatusRow(check: Check(state: item.configured ? .ok : .unknown, text: item.client.name))
+                    Spacer()
+                    Button(item.configured ? "Entfernen" : "Einrichten") {
+                        model.toggleClient(item.client, configured: item.configured)
+                    }
+                    .accessibilityLabel("\(item.client.name) \(item.configured ? "entfernen" : "einrichten")")
+                }
+            }
+            HStack {
+                Button("Claude-Code-Befehl kopieren") { model.copyClaudeCodeCommand() }
+                Button("Standard-Config kopieren") { model.copyStandardConfig() }
+            }
+            Text("Braucht Node.js. Die Standard-Config passt für jedes Programm, das lokale MCP-Server unterstützt.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .disabled(model.busy)
+    }
+
     private var permissionSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Berechtigungen für Claude").font(.subheadline.bold())
-            Text("1. Automation: „Claude“ > „Mail“ einschalten (fragt macOS beim ersten Aufruf).")
+            Text("Berechtigungen").font(.subheadline.bold())
+            Text("1. Automation: dein KI-Programm (z. B. „Claude“) > „Mail“ einschalten. macOS fragt beim ersten Aufruf.")
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
-            Text("2. Gerätesteuerung und Datenzugriff (Bedienungshilfen): „Claude“ einschalten, für Claude Code zusätzlich „claude.app“. Nötig für Antworten und zum Bearbeiten von Entwürfen. Danach Claude neu starten.")
+            Text("2. Gerätesteuerung und Datenzugriff (Bedienungshilfen): dein KI-Programm einschalten, für Claude Code zusätzlich „claude.app“. Nötig für Antworten und zum Bearbeiten von Entwürfen. Danach das Programm neu starten.")
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Automation öffnen") { model.openAutomationSettings() }
