@@ -512,15 +512,12 @@ function draftsMailbox(Mail) {
 function listDrafts(Mail, args) {
   var limit = clamp(args.limit, 1, 100, 30);
   var open = safe(() => Mail.outgoingMessages(), []).map(d => {
-    var content = String(safe(() => d.content(), '') || '');
     return {
       draft_id: safe(() => d.id(), null),
       subject: stripInvisible(String(safe(() => d.subject(), ''))),
       to: addrList(() => d.toRecipients()),
       cc: addrList(() => d.ccRecipients()),
-      bcc: addrList(() => d.bccRecipients()),
-      // Bei Antworten liefert Mail den Text per Skript nicht; dann leer
-      text_preview: content ? displayNorm(content).slice(0, 500) : null
+      bcc: addrList(() => d.bccRecipients())
     };
   });
   var saved = [];
@@ -544,7 +541,7 @@ function listDrafts(Mail, args) {
     open_windows: open,
     saved_drafts_total: totalSaved,
     saved_drafts: saved,
-    hinweis: 'open_windows: per draft_id bearbeitbar. saved_drafts: per saved_draft_id bearbeitbar (wird dafuer in Mail geoeffnet). ' +
+    hinweis: 'open_windows: per draft_id bearbeitbar (nur von Claude angelegte Fenster, Text siehe gleicher Betreff in saved_drafts). saved_drafts: per saved_draft_id bearbeitbar (wird dafuer in Mail geoeffnet). ' +
       'Volltext eines gespeicherten Entwurfs: mail_get_message mit id, account und mailbox aus dieser Liste.'
   };
 }
@@ -571,8 +568,8 @@ var QUOTE_START = [
   /^\s*>/
 ];
 
-// Zerlegt den Klartext des Entwurfs: eigener Text | Signatur | Verlauf
-function splitBody(full, signatures) {
+// Zerlegt den Klartext des Entwurfs: eigener Text | Verlauf
+function splitBody(full) {
   var lines = String(full).replace(/\r\n?|[\u2028\u2029\u0085]/g, '\n').split('\n');
   var cut = lines.length;
   for (var i = 0; i < lines.length; i++) {
@@ -580,19 +577,38 @@ function splitBody(full, signatures) {
   }
   var own = cmpNorm(lines.slice(0, cut).join('\n'));
   var rest = cmpNorm(lines.slice(cut).join('\n'));
-  var signature = '';
-  (signatures || []).forEach(sig => {
-    var sn = cmpNorm(sig);
-    if (!signature && sn && own.length >= sn.length && own.slice(own.length - sn.length) === sn) {
-      signature = sn;
-    }
-  });
-  var editable = signature ? cmpNorm(own.slice(0, own.length - signature.length)) : own;
-  return { own: own, editable: editable, signature: signature, quote: rest, has_quote: cut < lines.length };
+  return { editable: own, quote: rest, has_quote: cut < lines.length };
 }
 
-function mailSignatures(Mail) {
-  return safe(() => Mail.signatures().map(s => String(safe(() => s.content(), '') || '')), []).filter(s => s.trim());
+function squash(s) {
+  return cmpNorm(s).replace(/\s+/g, '');
+}
+
+// Signatur-Auswahl im Entwurfsfenster. Nie Mail.signatures().content() lesen: das laedt die Signatur
+// als Webseite und friert Mail minutenlang ein.
+function signaturePopup(proc) {
+  return safe(() => proc.windows[0].popUpButtons().filter(b => /^Signatur/.test(safe(() => b.name(), '') || ''))[0], null) || null;
+}
+
+// name null: erster Eintrag (ohne Signatur)
+function chooseSignature(proc, name) {
+  var popup = signaturePopup(proc);
+  if (!popup) return false;
+  return safe(() => {
+    popup.click();
+    delay(0.5);
+    var items = popup.menus[0].menuItems;
+    (name === null ? items[0] : items.byName(name)).click();
+    delay(1);
+    return name === null || popup.value() === name;
+  }, false);
+}
+
+function currentSignature(proc) {
+  var popup = signaturePopup(proc);
+  if (!popup) return null;
+  var value = safe(() => popup.value(), null);
+  return value && !/^(Ohne|Keine|None)$/.test(value) ? value : null;
 }
 
 // Wartet, bis das vordere Mail-Fenster den erwarteten Titel hat
@@ -611,13 +627,12 @@ function waitFrontWindow(proc, title, seconds, viewer) {
 function raiseWindow(Mail, SE, proc, title) {
   Mail.activate();
   if (waitFrontWindow(proc, title, 1)) return true;
-  var wins = safe(() => proc.windows(), []);
-  for (var i = 0; i < wins.length; i++) {
-    if (safe(() => String(wins[i].name()).trim() === String(title).trim(), false)) {
-      safe(() => { wins[i].actions.byName('AXRaise').perform(); return true; }, false);
-      break;
-    }
-  }
+  // Ueber Mails eigene Fensterliste: Entwuerfe koennen Tabs eines Fensters sein, die die Bedienungshilfen nicht als Fenster zeigen
+  safe(() => {
+    var w = Mail.windows().filter(x => safe(() => x.visible() && String(x.name()).trim() === String(title).trim(), false))[0];
+    if (w) w.index = 1;
+    return true;
+  }, false);
   Mail.activate();
   return waitFrontWindow(proc, title, 5);
 }
@@ -698,29 +713,51 @@ function pasteText(SE, pb, text) {
 
 var KEY_UP = 126, KEY_DOWN = 125;
 
+function readAll(SE, pb) {
+  SE.keystroke('a', { using: 'command down' });
+  delay(0.15);
+  var full = copySelection(SE, pb);
+  SE.keyCode(KEY_UP, { using: 'command down' });
+  delay(0.15);
+  return full;
+}
+
 // Ersetzt bzw. ergaenzt den eigenen Text im offenen Entwurfsfenster per Bedienungshilfen.
-// Der zitierte Verlauf und die Signatur werden nicht angefasst; jeder Schritt wird geprueft,
-// bei Abweichung wird abgebrochen, bevor etwas veraendert wird.
+// Eine Signatur wird dafuer kurz abgewaehlt und danach wieder gesetzt, damit sie nicht als eigener Text gilt.
+// Bei Abweichung wird abgebrochen, bevor Text veraendert wird.
 function editBodyViaUI(Mail, SE, proc, pb, title, newText, mode) {
   if (!raiseWindow(Mail, SE, proc, title)) return { ok: false, status: 'window_not_ready' };
   if (!focusBody(SE, proc)) return { ok: false, status: 'body_not_focused' };
+  var fullBefore = readAll(SE, pb);
+  var signature = currentSignature(proc);
+  if (signature && !chooseSignature(proc, null)) return { ok: false, status: 'signature_not_removable' };
+  var r;
+  try {
+    r = replaceOwnText(SE, proc, pb, newText, mode);
+  } finally {
+    var restored = signature ? chooseSignature(proc, signature) : true;
+  }
+  r.signature_kept = signature ? restored : null;
+  if (!r.ok) return r;
 
-  // 1. Ganzen Text lesen und in eigenen Text / Signatur / Verlauf zerlegen
-  SE.keystroke('a', { using: 'command down' });
-  delay(0.15);
-  var fullBefore = copySelection(SE, pb);
-  SE.keyCode(KEY_UP, { using: 'command down' });
-  delay(0.15);
-  if (!focusInBody(proc)) return { ok: false, status: 'body_not_focused' };
-  var parts = splitBody(fullBefore, mailSignatures(Mail));
+  // Kontrolle: alles ausser dem eigenen Text muss genau wie vorher sein
+  var before = squash(fullBefore), own = squash(r.previous_text), added = squash(newText);
+  var expected = added + (mode === 'prepend' ? before : before.slice(own.length));
+  r.rest_intact = focusBody(SE, proc) && before.indexOf(own) === 0 && squash(readAll(SE, pb)) === expected;
+  return r;
+}
+
+function replaceOwnText(SE, proc, pb, newText, mode) {
+  if (!focusBody(SE, proc)) return { ok: false, status: 'body_not_focused' };
+  var parts = splitBody(readAll(SE, pb));
   var target = parts.editable;
   var text = String(newText).replace(/\s+$/, '');
+  if (!focusInBody(proc)) return { ok: false, status: 'body_not_focused' };
 
-  // 2. Einfuegen am Anfang (prepend) oder wenn bisher kein eigener Text da ist
   if (mode === 'prepend' || !target) {
     pasteText(SE, pb, text + (target ? '\n\n' : '\n'));
   } else {
-    // 3. Eigenen Text zeilenweise markieren, bis die Auswahl genau dem eigenen Text entspricht
+    // Eigenen Text zeilenweise markieren, bis die Auswahl genau dem eigenen Text entspricht
     var found = false, raw = '', lastLen = -1, stuck = 0;
     for (var i = 0; i < 200; i++) {
       SE.keyCode(KEY_DOWN, { using: 'shift down' });
@@ -732,58 +769,117 @@ function editBodyViaUI(Mail, SE, proc, pb, title, newText, mode) {
       if (raw.length === lastLen) { if (++stuck >= 3) break; } else stuck = 0;
       lastLen = raw.length;
     }
-    if (!found) {
+    if (!found || !focusInBody(proc)) {
       SE.keyCode(KEY_UP, { using: 'command down' }); // Auswahl aufheben, nichts veraendert
-      return { ok: false, status: 'selection_mismatch' };
-    }
-    if (!focusInBody(proc)) {
-      SE.keyCode(KEY_UP, { using: 'command down' });
-      return { ok: false, status: 'body_not_focused' };
+      return { ok: false, status: found ? 'body_not_focused' : 'selection_mismatch' };
     }
     pasteText(SE, pb, text + (/\n\s*$/.test(raw) ? '\n' : ''));
   }
-
-  // 4. Kontrolle: Verlauf und Signatur muessen unveraendert sein
-  SE.keystroke('a', { using: 'command down' });
-  delay(0.15);
-  var fullAfter = copySelection(SE, pb);
-  SE.keyCode(KEY_UP, { using: 'command down' });
-  var after = splitBody(fullAfter, mailSignatures(Mail));
-  return {
-    ok: true,
-    status: 'pasted',
-    quote_intact: after.quote === parts.quote,
-    signature_kept: parts.signature ? after.signature === parts.signature : null,
-    had_quote: parts.has_quote,
-    previous_text: target
-  };
+  return { ok: true, status: 'pasted', had_quote: parts.has_quote, previous_text: target };
 }
 
-// Oeffnet einen gespeicherten Entwurf aus dem Postfach "Entwuerfe" als bearbeitbares Fenster
-// und liefert die outgoing message. Nie per Cmd+Shift+D: in einem Entwurfsfenster ist das "Senden".
-// Darum der Menuepunkt "Erneut senden" ueber seinen Namen; er oeffnet nur ein Fenster zum Bearbeiten.
-function openSavedDraft(Mail, SE, proc, id) {
-  var msg = draftsMailbox(Mail).messages.byId(id);
-  if (safe(() => msg.id(), null) === null) {
-    throw new Error('Gespeicherter Entwurf ' + id + ' nicht gefunden. saved_draft_id aus mail_list_drafts uebernehmen.');
+// Oeffnet einen gespeicherten Entwurf aus dem Postfach "Entwuerfe" als bearbeitbares Fenster im Vordergrund.
+// Mail meldet solche Fenster nicht als outgoing message, darum laeuft dort alles ueber die Oberflaeche.
+// Nie per Cmd+Shift+D: in einem Entwurfsfenster ist das laut Apple "Senden". Der Menuepunkt "Erneut senden"
+// oeffnet bei einem Entwurf nur das Bearbeitungsfenster; Sichern ersetzt den alten Entwurf.
+function openSavedDraft(Mail, proc, msg) {
+  var subject = String(safe(() => msg.subject(), '')).trim();
+  if (!subject) throw new Error('Entwuerfe ohne Betreff bitte in Mail selbst bearbeiten.');
+  var isOpen = Mail.windows().some(w => safe(() => w.visible() && String(w.name()).trim() === subject, false));
+  if (isOpen) {
+    throw new Error('Ein Entwurf "' + subject + '" ist schon als Fenster offen. Mit draft_id bearbeiten oder das Fenster in Mail sichern und schliessen.');
   }
-  var subject = String(safe(() => msg.subject(), ''));
-  var before = safe(() => Mail.outgoingMessages.id(), []);
   Mail.open(msg);
   Mail.activate();
   if (!waitFrontWindow(proc, subject, 6, true)) throw new Error('Entwurf konnte in Mail nicht geoeffnet werden (Bildschirm gesperrt?).');
-  if (!clickMenuItem(proc, ['Erneut senden', 'Send Again'])) {
-    throw new Error('Menuepunkt "Erneut senden" in Mail nicht verfuegbar. Bitte den Entwurf in Mail per Doppelklick oeffnen ' +
-      'und danach mail_list_drafts erneut aufrufen.');
+  if (!clickMenuItem(proc, ['Erneut senden', 'Send Again']) || !waitFrontWindow(proc, subject, 8)) {
+    throw new Error('Mail hat den gespeicherten Entwurf nicht zum Bearbeiten geoeffnet.');
   }
-  for (var i = 0; i < 40; i++) {
-    delay(0.25);
-    var now = safe(() => Mail.outgoingMessages.id(), []);
-    var fresh = now.filter(x => before.indexOf(x) < 0);
-    if (fresh.length) return Mail.outgoingMessages.byId(fresh[fresh.length - 1]);
+  delay(1);
+  return subject;
+}
+
+// Feld im Kopf des vorderen Entwurfsfensters
+function headerField(proc, re) {
+  return safe(() => proc.windows[0].textFields().filter(f => re.test(safe(() => f.name(), '') || ''))[0], null) || null;
+}
+
+// Mail uebernimmt den Wert erst, wenn das Feld den Fokus hatte und wieder verliert (Tab)
+function setField(SE, field, value) {
+  if (!field) return false;
+  return safe(() => {
+    field.focused = true;
+    delay(0.2);
+    field.value = value;
+    delay(0.2);
+    SE.keyCode(48);
+    delay(0.6);
+    return true;
+  }, false);
+}
+
+// Bearbeitet einen gespeicherten Entwurf, sichert und schliesst ihn und liest das Ergebnis aus dem Postfach zurueck
+function updateSavedDraft(Mail, SE, proc, args, id) {
+  var msg = draftsMailbox(Mail).messages.byId(id);
+  if (safe(() => msg.id(), null) === null) {
+    throw new Error('Gespeicherter Entwurf ' + id + ' nicht gefunden. Die id aendert sich bei jedem Sichern; aktuelle saved_draft_id aus mail_list_drafts holen.');
   }
-  throw new Error('Mail hat den gespeicherten Entwurf nicht zum Bearbeiten geoeffnet. ' +
-    'Bitte den Entwurf in Mail per Doppelklick oeffnen und danach mail_list_drafts erneut aufrufen.');
+  var warnings = [];
+  var remove = (args.remove_recipients || []).map(a => String(a).toLowerCase());
+  var fields = [['to', /^(An|To):/, 'toRecipients'], ['cc', /^(Kopie|Cc):/i, 'ccRecipients'], ['bcc', /^(Blindkopie|Bcc):/i, 'bccRecipients']].map(f => {
+    var old = addrList(() => msg[f[2]]());
+    var next = old.filter(a => remove.indexOf(a.toLowerCase()) < 0);
+    (args[f[0]] || []).forEach(a => { if (next.indexOf(a) < 0) next.push(a); });
+    return { key: f[0], re: f[1], old: old, next: next, changed: next.join() !== old.join() };
+  });
+  var subject = openSavedDraft(Mail, proc, msg);
+  var result = { sent: false };
+  if (args.body !== undefined && args.body !== null) {
+    applyBody(Mail, SE, proc, subject, args, result, warnings);
+    if (!result.body_updated) {
+      result.warnings = warnings.concat('Entwurf ist noch als Fenster offen, es wurde nichts gesichert.');
+      return result;
+    }
+  }
+  if (safe(() => proc.frontmost() && String(proc.windows[0].name()).trim(), '') !== subject) {
+    throw new Error('Das Entwurfsfenster ist nicht mehr im Vordergrund. Nicht gesichert, bitte in Mail pruefen.');
+  }
+  fields.filter(f => f.changed).forEach(f => {
+    if (!setField(SE, headerField(proc, f.re), f.next.join(', '))) {
+      warnings.push('Feld ' + f.key + ' konnte nicht geaendert werden (in Mail nicht eingeblendet?).');
+    }
+  });
+  if (args.subject !== undefined && args.subject !== null) {
+    subject = stripInvisible(String(args.subject)).trim();
+    if (!setField(SE, headerField(proc, /^(Betreff|Subject):/), subject)) warnings.push('Betreff konnte nicht geaendert werden.');
+  }
+  var before = draftsMailbox(Mail).messages.id();
+  if (!clickMenuItem(proc, ['Sichern', 'Save'])) warnings.push('Sichern war in Mail nicht moeglich.');
+  var saved = null;
+  for (var i = 0; i < 40 && !saved; i++) {
+    delay(0.5);
+    var fresh = safe(() => draftsMailbox(Mail).messages.id(), []).filter(x => before.indexOf(x) < 0);
+    saved = fresh.map(x => draftsMailbox(Mail).messages.byId(x)).filter(m => String(safe(() => m.subject(), '')).trim() === subject)[0] || null;
+  }
+  result.saved_to_drafts = !!saved;
+  if (!saved) {
+    result.warnings = warnings.concat('Gesicherter Entwurf nicht gefunden. Fenster ist noch offen, bitte in Mail pruefen.');
+    return result;
+  }
+  SE.keystroke('w', { using: 'command down' });
+  result.saved_draft_id = saved.id();
+  result.subject = saved.subject();
+  result.to = addrList(() => saved.toRecipients());
+  result.cc = addrList(() => saved.ccRecipients());
+  result.bcc = addrList(() => saved.bccRecipients());
+  fields.forEach(f => {
+    if (result[f.key].slice().sort().join().toLowerCase() !== f.next.slice().sort().join().toLowerCase()) {
+      warnings.push('Empfaenger ' + f.key + ' weichen ab, erwartet: ' + (f.next.join(', ') || 'keine'));
+    }
+  });
+  result.warnings = warnings;
+  result.note = 'Entwurf ist gesichert und geschlossen, er liegt unter neuer saved_draft_id im Postfach Entwuerfe. Nichts wurde gesendet.';
+  return result;
 }
 
 function removeRecipients(Mail, d, list) {
@@ -803,72 +899,57 @@ function removeRecipients(Mail, d, list) {
   return removed;
 }
 
+function applyBody(Mail, SE, proc, title, args, result, warnings) {
+  var text = stripInvisible(String(args.body));
+  var pb = $.NSPasteboard.generalPasteboard;
+  var savedPb = savePasteboard(pb);
+  var r;
+  try {
+    r = editBodyViaUI(Mail, SE, proc, pb, title, text, args.body_mode === 'prepend' ? 'prepend' : 'replace');
+  } finally {
+    restorePasteboard(pb, savedPb);
+  }
+  result.body_updated = r.ok;
+  result.body_status = r.status;
+  if (r.signature_kept === false) warnings.push('Signatur wurde nicht wieder eingesetzt. Bitte in Mail auswaehlen.');
+  if (!r.ok) {
+    var why = {
+      window_not_ready: 'Das Entwurfsfenster kam nicht in den Vordergrund (Bildschirm gesperrt?).',
+      body_not_focused: 'Der Textbereich des Entwurfs liess sich nicht auswaehlen.',
+      signature_not_removable: 'Die Signatur liess sich nicht voruebergehend abwaehlen.',
+      selection_mismatch: 'Der eigene Text liess sich nicht eindeutig vom Verlauf abgrenzen.'
+    }[r.status] || r.status;
+    warnings.push('Text nicht geaendert: ' + why);
+    return;
+  }
+  result.quote_intact = r.had_quote ? r.rest_intact : null;
+  result.signature_kept = r.signature_kept;
+  result.previous_text = r.previous_text;
+  if (!r.rest_intact) warnings.push('Text ausserhalb der Aenderung sieht anders aus als vorher. Bitte in Mail pruefen.');
+}
+
 function updateDraft(Mail, args) {
   ObjC.import('AppKit');
   var SE = Application('System Events');
   var proc = SE.processes.byName('Mail');
   var axOk = safe(() => SE.uiElementsEnabled(), false);
+  var hasSaved = args.saved_draft_id !== undefined && args.saved_draft_id !== null;
+  var hasBody = args.body !== undefined && args.body !== null;
+  if (!axOk && (hasSaved || hasBody)) {
+    throw new Error('Nichts geaendert: Dafuer braucht Claude die Berechtigung unter Systemeinstellungen > ' +
+      'Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff (Bedienungshilfen).');
+  }
+  if (hasSaved) return updateSavedDraft(Mail, SE, proc, args, parseInt(args.saved_draft_id, 10));
+
+  var did = parseInt(args.draft_id, 10);
+  if (isNaN(did)) throw new Error('"draft_id" oder "saved_draft_id" angeben.');
+  var d = Mail.outgoingMessages.byId(did);
+  if (safe(() => d.id(), null) === null) {
+    throw new Error('Entwurf ' + did + ' ist nicht als Fenster offen. Mit mail_list_drafts die aktuelle draft_id ' +
+      'oder die saved_draft_id des gespeicherten Entwurfs holen.');
+  }
   var warnings = [];
-  var d;
-
-  if (args.saved_draft_id !== undefined && args.saved_draft_id !== null) {
-    if (!axOk) {
-      throw new Error('Zum Oeffnen gespeicherter Entwuerfe braucht Claude die Berechtigung unter Systemeinstellungen > ' +
-        'Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff (Bedienungshilfen). ' +
-        'Alternativ den Entwurf in Mail per Doppelklick oeffnen und mit draft_id aus mail_list_drafts bearbeiten.');
-    }
-    d = openSavedDraft(Mail, SE, proc, parseInt(args.saved_draft_id, 10));
-  } else {
-    var did = parseInt(args.draft_id, 10);
-    if (isNaN(did)) throw new Error('"draft_id" oder "saved_draft_id" angeben.');
-    d = Mail.outgoingMessages.byId(did);
-    if (safe(() => d.id(), null) === null) {
-      throw new Error('Entwurf ' + did + ' ist nicht als Fenster offen. Mit mail_list_drafts die aktuelle draft_id ' +
-        'oder die saved_draft_id des gespeicherten Entwurfs holen.');
-    }
-  }
-
-  var draftId = safe(() => d.id(), null);
-  var title = String(safe(() => d.subject(), ''));
-  var result = { draft_id: draftId, sent: false };
-
-  // Text
-  if (args.body !== undefined && args.body !== null) {
-    var text = stripInvisible(String(args.body));
-    var mode = args.body_mode === 'prepend' ? 'prepend' : 'replace';
-    if (!axOk) {
-      result.body_updated = false;
-      result.body_method = 'none';
-      warnings.push('Text nicht geaendert: Ohne Berechtigung unter Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff ' +
-        'kann der Text nicht geaendert werden, ohne den zitierten Verlauf zu zerstoeren.');
-    } else {
-      var pb = $.NSPasteboard.generalPasteboard;
-      var savedPb = savePasteboard(pb);
-      var r;
-      try {
-        r = editBodyViaUI(Mail, SE, proc, pb, title, text, mode);
-      } finally {
-        restorePasteboard(pb, savedPb);
-      }
-      result.body_updated = r.ok;
-      result.body_method = 'paste';
-      result.body_status = r.status;
-      if (r.ok) {
-        result.quote_intact = r.quote_intact;
-        result.signature_kept = r.signature_kept;
-        result.previous_text = r.previous_text;
-        if (!r.quote_intact) warnings.push('Der zitierte Verlauf sieht nach dem Einfuegen anders aus als vorher. Bitte in Mail pruefen (Cmd+Z macht es rueckgaengig).');
-        if (r.signature_kept === false) warnings.push('Signatur hat sich veraendert. Bitte in Mail pruefen.');
-      } else {
-        var why = {
-          window_not_ready: 'Das Entwurfsfenster kam nicht in den Vordergrund.',
-          body_not_focused: 'Der Textbereich des Entwurfs liess sich nicht auswaehlen.',
-          selection_mismatch: 'Der eigene Text liess sich nicht eindeutig vom Verlauf abgrenzen.'
-        }[r.status] || r.status;
-        warnings.push('Text nicht geaendert: ' + why + ' Es wurde nichts veraendert.');
-      }
-    }
-  }
+  var result = { draft_id: did, sent: false };
 
   // Empfaenger
   var removed = removeRecipients(Mail, d, args.remove_recipients);
@@ -886,9 +967,12 @@ function updateDraft(Mail, args) {
     if (!safe(() => { d.subject = ns; return true; }, false)) warnings.push('Betreff konnte nicht geaendert werden.');
   }
 
-  result.saved_to_drafts = safe(() => { d.save(); return true; }, false) ||
-                           safe(() => { Mail.save(d); return true; }, false);
-  result.subject = String(safe(() => d.subject(), title));
+  result.subject = String(safe(() => d.subject(), ''));
+  // Text zuletzt und ueber das Menue sichern: das Skript-Objekt kennt den neuen Text nicht
+  if (hasBody) applyBody(Mail, SE, proc, result.subject, args, result, warnings);
+  result.saved_to_drafts = result.body_updated
+    ? clickMenuItem(proc, ['Sichern', 'Save'])
+    : safe(() => { d.save(); return true; }, false) || safe(() => { Mail.save(d); return true; }, false);
   result.to = addrList(() => d.toRecipients());
   result.cc = addrList(() => d.ccRecipients());
   result.bcc = addrList(() => d.bccRecipients());

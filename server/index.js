@@ -124,7 +124,7 @@ const TOOLS = [
       'Bearbeitet einen bestehenden Entwurf (auch Antworten) und laesst den zitierten Verlauf und die Signatur unveraendert. ' +
       'draft_id (offenes Fenster) oder saved_draft_id (gespeicherter Entwurf, wird dafuer in Mail geoeffnet) aus mail_list_drafts angeben. ' +
       'body ersetzt den eigenen Text oberhalb des Verlaufs (body_mode "replace", Standard) oder wird davor gesetzt ("prepend"). ' +
-      'Fuer eine Aenderung erst den bisherigen Text lesen (mail_get_message bzw. mail_list_drafts) und dann den kompletten neuen eigenen Text schicken. ' +
+      'Fuer eine Aenderung erst den bisherigen Text lesen (mail_get_message mit dem Eintrag aus saved_drafts) und dann den kompletten neuen eigenen Text schicken. ' +
       'to/cc/bcc fuegen Empfaenger hinzu, remove_recipients entfernt Adressen, subject aendert den Betreff. ' +
       'Empfaenger nur aendern, wenn der Nutzer es im Chat verlangt hat. Sendet NICHT.',
     inputSchema: {
@@ -147,7 +147,7 @@ const TOOLS = [
     name: 'mail_send_draft',
     description:
       'Sendet einen zuvor mit mail_create_draft angelegten, noch offenen neuen Entwurf (keine Antworten). ' +
-      'Nur aufrufen, wenn der Nutzer das Senden genau dieser Mail im Chat ausdruecklich verlangt hat. ' +
+      'Nach einer Textaenderung mit mail_update_draft sendet der Nutzer selbst in Mail. Nur aufrufen, wenn der Nutzer das Senden genau dieser Mail im Chat ausdruecklich verlangt hat. ' +
       'Am Mac erscheinen ein Bestaetigungsdialog mit dem vollstaendigen Text und danach Touch ID/Passwort; ' +
       'ohne beides wird nichts gesendet. Funktioniert nur fuer Entwuerfe aus dieser Sitzung.',
     inputSchema: {
@@ -259,7 +259,7 @@ function validate(tool, args) {
     int(args.draft_id, 'draft_id');
     if (!createdDrafts.has(args.draft_id)) {
       throw new Error('Entwurf ' + args.draft_id + ' wurde nicht in dieser Sitzung von diesem Tool angelegt. ' +
-        'Gesendet werden nur eigene neue Entwuerfe, Antworten nie - bitte in Mail selbst senden.');
+        'Gesendet werden nur eigene neue Entwuerfe ohne spaetere Textaenderung, Antworten nie - bitte in Mail selbst senden.');
     }
   }
 }
@@ -355,6 +355,8 @@ async function handle(msg) {
         if (name === 'mail_send_draft' && data.sent) createdDrafts.delete(args.draft_id);
         if (name === 'mail_update_draft') {
           draftsEdited++;
+          // Mail liefert nach einer Textaenderung per Skript den alten Text: die Sende-Vorschau waere falsch
+          if (data.body_updated) createdDrafts.delete(args.draft_id);
           if (createdDrafts.has(args.draft_id) && typeof data.subject === 'string') {
             createdDrafts.set(args.draft_id, { subject: data.subject });
           }
