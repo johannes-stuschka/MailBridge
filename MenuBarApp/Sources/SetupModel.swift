@@ -26,6 +26,9 @@ final class SetupModel: ObservableObject {
 
     @Published private(set) var installedExtension: InstalledExtension?
     @Published private(set) var claudeInstalled = false
+    /// Version der alten Erweiterung (vor der Umbenennung), falls sie noch installiert ist
+    @Published private(set) var legacyVersion: String?
+    @Published private(set) var update: Updater.Release?
     /// Installierte weitere KI-Programme und ob MailBridge dort eingetragen ist
     @Published private(set) var otherClients: [(client: AIClient, configured: Bool)] = []
 
@@ -39,6 +42,32 @@ final class SetupModel: ObservableObject {
         if FileManager.default.fileExists(atPath: Paths.serverCopy.path) || otherClients.contains(where: { $0.configured }) {
             try? Self.copyServer()
         }
+        Task { [weak self] in
+            while let self {
+                // Fehler (offline, GitHub-Limit) still übergehen, der nächste Versuch kommt von selbst
+                if let found = try? await Updater.check(current: self.bundledVersion) { self.update = found }
+                try? await Task.sleep(nanoseconds: 24 * 3600 * 1_000_000_000)
+            }
+        }
+    }
+
+    // MARK: - Update
+
+    func installUpdate() {
+        guard let update else { return }
+        busy = true
+        message = "Downloading MailBridge \(update.version)…"
+        let app = Bundle.main.bundleURL
+        Task {
+            do {
+                try await Updater.install(update, over: app)
+                try Updater.relaunch(app)
+                NSApplication.shared.terminate(nil)
+            } catch {
+                busy = false
+                message = "Update failed: \(error.localizedDescription)"
+            }
+        }
     }
 
     // MARK: - Anzeige
@@ -46,7 +75,7 @@ final class SetupModel: ObservableObject {
     var isReady: Bool { extensionCurrent || otherClients.contains { $0.configured } }
 
     var extensionCurrent: Bool {
-        installedExtension.map { Self.compare($0.version, bundledVersion) >= 0 } ?? false
+        installedExtension.map { Version.compare($0.version, bundledVersion) >= 0 } ?? false
     }
 
     // MARK: - Status
@@ -57,6 +86,7 @@ final class SetupModel: ObservableObject {
         }.map { ($0, $0.isConfigured()) }
         claudeInstalled = Self.claudeAppURL() != nil
         installedExtension = Self.findInstalledExtension()
+        legacyVersion = Self.findInstalledExtension(Paths.legacyExtensionName)?.version
         // Der Installationshinweis ist erledigt, sobald die Erweiterung aktuell ist
         if extensionCurrent, message == Self.installHint { message = nil }
     }
@@ -259,16 +289,16 @@ final class SetupModel: ObservableObject {
         Paths.claudeBundleIDs.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
     }
 
-    /// Sucht in „Claude Extensions“ nach einem Ordner, dessen manifest.json name == apple-mail-mcp hat.
-    nonisolated static func findInstalledExtension() -> InstalledExtension? {
+    /// Sucht in „Claude Extensions“ nach einem Ordner, dessen manifest.json diesen Namen hat.
+    nonisolated static func findInstalledExtension(_ name: String = Paths.extensionName) -> InstalledExtension? {
         let fm = FileManager.default
         guard let dirs = try? fm.contentsOfDirectory(at: Paths.claudeExtensions, includingPropertiesForKeys: nil) else { return nil }
         var best: InstalledExtension?
         for dir in dirs {
             guard let m = readManifest(dir.appendingPathComponent("manifest.json")),
-                  m["name"] as? String == Paths.extensionName else { continue }
+                  m["name"] as? String == name else { continue }
             let v = m["version"] as? String ?? "?"
-            if best == nil || compare(v, best!.version) > 0 { best = InstalledExtension(version: v, folder: dir) }
+            if best == nil || Version.compare(v, best!.version) > 0 { best = InstalledExtension(version: v, folder: dir) }
         }
         return best
     }
@@ -284,16 +314,5 @@ final class SetupModel: ObservableObject {
         try fm.copyItem(at: src, to: fresh)
         if fm.fileExists(atPath: Paths.serverCopy.path) { try fm.removeItem(at: Paths.serverCopy) }
         try fm.moveItem(at: fresh, to: Paths.serverCopy)
-    }
-
-    /// Vergleicht Versionsnummern wie 1.2.0 und 1.10.1 (−1, 0, 1)
-    nonisolated static func compare(_ a: String, _ b: String) -> Int {
-        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
-        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
-        for i in 0..<max(pa.count, pb.count) {
-            let x = i < pa.count ? pa[i] : 0, y = i < pb.count ? pb[i] : 0
-            if x != y { return x < y ? -1 : 1 }
-        }
-        return 0
     }
 }

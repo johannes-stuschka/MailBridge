@@ -21,7 +21,8 @@ enum Paths {
     /// Name des Eintrags in den Config-Dateien
     static let configKey = "mailbridge"
     /// Interne Kennung der Erweiterung: nicht umbenennen, sonst installiert Claude sie doppelt statt als Update
-    static let extensionName = "apple-mail-mcp"
+    static let extensionName = "mailbridge"
+    static let legacyExtensionName = "apple-mail-mcp"
 
     /// Systemeinstellungen
     static let automationPane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!

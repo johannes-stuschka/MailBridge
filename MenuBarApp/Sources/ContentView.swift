@@ -6,6 +6,14 @@ struct ContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if let update = model.update {
+                Row(state: nil, title: "Version \(update.version) available") {
+                    Button("Update") { model.installUpdate() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.busy)
+                        .accessibilityLabel("Update MailBridge")
+                }
+            }
             Divider()
             appsSection
             Divider()
@@ -44,6 +52,11 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Apps").font(.subheadline.bold())
             if model.claudeInstalled { claudeRow }
+            if let old = model.legacyVersion, model.installedExtension != nil {
+                Text("Remove the old MailBridge \(old) in Claude: Settings > Extensions. Otherwise all tools show up twice.")
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(model.otherClients, id: \.client.id) { item in
                 Row(state: item.configured ? .ok : .unknown, title: item.client.name) {
                     Button(item.configured ? "Remove" : "Add") {
