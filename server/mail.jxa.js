@@ -82,9 +82,14 @@ function FocusLost() {
   this.focusLost = true;
 }
 
+// Fenster, das die Tasten bekommt. windows[0] genuegt nicht: nach dem Einfuegen legt Mail kurz ein namenloses Hilfsfenster davor
+function frontWindow(proc) {
+  return safe(() => proc.attributes.byName('AXFocusedWindow').value(), null) || proc.windows[0];
+}
+
 function checkFront() {
   if (!keyGuard) throw new FocusLost();
-  var name = safe(() => keyGuard.proc.frontmost() ? String(keyGuard.proc.windows[0].name()).trim() : null, null);
+  var name = safe(() => keyGuard.proc.frontmost() ? String(frontWindow(keyGuard.proc).name()).trim() : null, null);
   if (name === null || keyGuard.titles.indexOf(name) < 0) throw new FocusLost();
 }
 
@@ -144,7 +149,7 @@ function pasteIntoReply(Mail, subject, text) {
   var ready = false;
   for (var i = 0; i < 40 && !ready; i++) {
     delay(0.25);
-    ready = safe(() => proc.frontmost() && String(proc.windows[0].name()).trim() === subject.trim(), false);
+    ready = safe(() => proc.frontmost() && String(frontWindow(proc).name()).trim() === subject.trim(), false);
   }
   // Nie in ein fremdes Fenster einfuegen: dann bleibt der Text in der Zwischenablage
   if (!ready) {
@@ -638,7 +643,7 @@ function squash(s) {
 // Signatur-Auswahl im Entwurfsfenster. Nie Mail.signatures().content() lesen: das laedt die Signatur
 // als Webseite und friert Mail minutenlang ein.
 function signaturePopup(proc) {
-  return safe(() => proc.windows[0].popUpButtons().filter(b => /^Signatur/.test(safe(() => b.name(), '') || ''))[0], null) || null;
+  return safe(() => frontWindow(proc).popUpButtons().filter(b => /^Signatur/.test(safe(() => b.name(), '') || ''))[0], null) || null;
 }
 
 // name null: erster Eintrag (ohne Signatur)
@@ -667,7 +672,7 @@ function currentSignature(proc) {
 function waitFrontWindow(proc, title, seconds, viewer) {
   var want = String(title).trim();
   for (var i = 0; i < seconds * 4; i++) {
-    var name = safe(() => proc.frontmost() ? String(proc.windows[0].name()).trim() : null, null);
+    var name = safe(() => proc.frontmost() ? String(frontWindow(proc).name()).trim() : null, null);
     if (name !== null && (viewer ? name.indexOf(want + ' — ') === 0 : name === want)) return true;
     delay(0.25);
   }
@@ -726,7 +731,7 @@ function focusInBody(proc) {
 }
 
 function focusBody(SE, proc) {
-  var win = safe(() => proc.windows[0], null);
+  var win = safe(() => frontWindow(proc), null);
   if (!win) return false;
   var web = findRole(win, 'AXWebArea', 8);
   if (!web) return false;
@@ -871,7 +876,7 @@ function openSavedDraft(Mail, proc, msg) {
 
 // Feld im Kopf des vorderen Entwurfsfensters
 function headerField(proc, re) {
-  return safe(() => proc.windows[0].textFields().filter(f => re.test(safe(() => f.name(), '') || ''))[0], null) || null;
+  return safe(() => frontWindow(proc).textFields().filter(f => re.test(safe(() => f.name(), '') || ''))[0], null) || null;
 }
 
 // Mail uebernimmt den Wert erst, wenn das Feld den Fokus hatte und wieder verliert (Tab)
@@ -911,7 +916,7 @@ function updateSavedDraft(Mail, SE, proc, args, id) {
       return result;
     }
   }
-  if (safe(() => proc.frontmost() && String(proc.windows[0].name()).trim(), '') !== subject) {
+  if (safe(() => proc.frontmost() && String(frontWindow(proc).name()).trim(), '') !== subject) {
     throw new Error('The draft window is no longer in front. Not saved, please check in Mail.');
   }
   var hasSubject = args.subject !== undefined && args.subject !== null;
