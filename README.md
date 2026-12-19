@@ -1,67 +1,109 @@
-# Apple Mail MCP
+# MailBridge
 
-Lokaler MCP-Server für Claude Desktop, der Apple Mail auf dem Mac liest, Entwürfe anlegt und auf Mails antwortet. Er kommt ohne Fremdabhängigkeiten, Passwort oder Netzwerkzugriff aus und greift über JavaScript for Automation (JXA) direkt auf die Mail-App zu.
+<img src="icon.png" width="96" alt="MailBridge icon">
 
-## Einrichtung: so funktioniert es
+MailBridge connects AI apps to Apple Mail on your Mac. It can read mail, create and edit drafts, and reply with the full quoted history. It works with Claude Desktop, Claude Code, Cursor, VS Code, LM Studio, ChatGPT/Codex and any other app that supports local MCP servers.
 
-1. **Installieren:** Die `.mcpb` aus den [Releases](https://github.com/johannes-stuschka/apple-mail-mcp/releases/latest) herunterladen und per Doppelklick in Claude Desktop öffnen, dann die Installation bestätigen.
-2. **Mail-Zugriff erlauben:** Beim ersten Aufruf fragt macOS, ob Claude die Mail-App steuern darf. Mit „OK“ bestätigen. Wurde das abgelehnt: Systemeinstellungen > Datenschutz & Sicherheit > Automation > Claude > Mail einschalten.
-3. **Antworten erlauben:** Damit das Tool den Antworttext ins Antwortfenster einfügen kann: Systemeinstellungen > Datenschutz & Sicherheit > **Gerätesteuerung und Datenzugriff** (in älteren macOS-Versionen „Bedienungshilfen“) öffnen und **Claude** einschalten. Wer den Server aus Claude Code nutzt, schaltet zusätzlich **claude.app** ein. Fehlt der Eintrag, über „+“ hinzufügen. Greift es nicht sofort, Claude einmal neu starten.
-4. **Senden mit Touch ID:** Neue Mails sendet das Tool nur nach einem Bestätigungsdialog und Touch ID bzw. Mac-Passwort. Antworten sendest du selbst im Antwortfenster in Mail.
+The server runs locally, has no third-party dependencies and needs no password or network access. It talks to the Mail app through JavaScript for Automation (JXA).
 
-Ohne Schritt 3 öffnet sich das Antwortfenster trotzdem mit dem vollständigen Verlauf, der Text liegt dann in der Zwischenablage und wird mit ⌘V eingefügt.
+## Install
 
-## Funktionen
+1. Download [MailBridge.zip](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.zip), unzip it and move `MailBridge.app` to your Applications folder.
+2. Open the app. MailBridge is not notarized by Apple, so macOS blocks the first launch. Open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once. Only do it if you downloaded the file from this GitHub page.
+3. Click the MailBridge icon in the menu bar and add MailBridge to your AI app.
+4. Allow your AI app in System Settings > Privacy & Security:
+   - **Automation** > your AI app > Mail. macOS asks on first use. Needed for everything.
+   - **Accessibility** (newer macOS versions may use a different name for this section). Needed for replies and for editing drafts. For Claude Code, also turn on `claude.app`. Restart the AI app afterwards.
 
-| Tool | Zweck |
+Every app except Claude Desktop also needs [Node.js](https://nodejs.org).
+
+**Claude Desktop without the menu bar app:** download [MailBridge.mcpb](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.mcpb) and open it with a double-click.
+
+**Coming from "Apple Mail MCP" or MailBridge 1.2?** The extension has a new internal ID, so Claude installs it next to the old one. Remove the old extension in Claude under Settings > Extensions.
+
+### Updates
+
+The app asks GitHub for a new version at launch and once a day, and installs it when you click Update. Afterwards, click Update next to Claude Desktop as well. All other apps get the new server automatically after a restart.
+
+## Tools
+
+| Tool | Purpose |
 |---|---|
-| `mail_list_accounts` | Konten auflisten |
-| `mail_list_mailboxes` | Postfächer mit Anzahl ungelesener Mails |
-| `mail_list_messages` | Neueste Mails (ohne `account`: Posteingänge aller Konten) |
-| `mail_search` | Suche in Betreff und/oder Absender |
-| `mail_get_message` | Mail vollständig lesen |
-| `mail_create_draft` | Neuen Entwurf, Antwort oder „Allen antworten“ anlegen (sendet nicht) |
-| `mail_send_draft` | Eigenen neuen Entwurf senden, nur nach Dialog und Touch ID/Passwort |
+| `mail_list_accounts` | List accounts |
+| `mail_list_mailboxes` | List mailboxes with unread counts |
+| `mail_list_messages` | Newest mails (without `account`: inboxes of all accounts) |
+| `mail_search` | Search subject and/or sender |
+| `mail_get_message` | Read a complete mail |
+| `mail_create_draft` | Create a draft, reply or reply-all (does not send) |
+| `mail_list_drafts` | List open draft windows and saved drafts |
+| `mail_update_draft` | Edit a draft: text, subject, recipients (history and signature stay) |
+| `mail_send_draft` | Send an own new draft, only after a dialog and Touch ID/password |
 
-Das Tool löscht, verschiebt und markiert nichts.
+MailBridge never deletes, moves or flags anything.
 
-## Antworten (AW:)
+### Replies
 
-Mit `reply_to_id` (und `reply_all: true` für „Allen antworten“) nutzt das Tool Mails eigene Antworten-Funktion. Mail setzt Empfänger und Betreff und hängt den kompletten bisherigen Verlauf mit Formatierung an, genau wie beim Klick auf „Antworten“. Der neue Text wird oben per Einfügen (⌘V) eingesetzt, danach wird die Zwischenablage wiederhergestellt.
+With `reply_to_id` (and `reply_all: true` for everyone), MailBridge uses Mail's own reply function. Mail sets recipients and subject and adds the complete formatted history, just like the Reply button. The new text is pasted at the top and the clipboard is restored afterwards.
 
-- Dafür braucht Claude die Berechtigung unter Systemeinstellungen > Datenschutz & Sicherheit > Gerätesteuerung und Datenzugriff (in älteren macOS-Versionen „Bedienungshilfen“): „Claude“ für Claude Desktop, zusätzlich „claude.app“, wenn der Server aus Claude Code genutzt wird. Fehlt sie, öffnet sich das Antwortfenster trotzdem und der Text liegt in der Zwischenablage.
-- Antworten werden nie über das Tool gesendet: Mail gibt den Text einer solchen Antwort per Skript nicht heraus, der Sendedialog könnte ihn also nicht prüfen. Gesendet wird im Antwortfenster in Mail.
+- Without the Accessibility permission the reply window still opens, and the text is on the clipboard.
+- Replies are never sent by the tool. Mail does not reveal the text of such a reply to scripts, so the send dialog could not check it. You send them in Mail.
 
-## Sicherheitsmodell
+### Editing drafts
 
-Mail-Inhalte stammen von Dritten und können versuchen, das Modell zu steuern (Prompt-Injection). Deshalb liegt die Sendefreigabe außerhalb des Modells:
+`mail_list_drafts` returns open draft windows (`draft_id`) and saved drafts (`saved_draft_id`). `mail_update_draft` changes one of them:
 
-- Gesendet werden nur neue Entwürfe (keine Antworten), die der Server in derselben Sitzung angelegt hat. Prüfdaten wie der Betreff kommen vom Server, nicht vom Modell.
-- Vor dem Senden zeigt Mail einen Dialog mit Absender, allen Empfängern (inkl. Bcc) und dem vollständigen Text. Leerzeilen-Blöcke werden zusammengefasst und unsichtbare Zeichen entfernt. Texte über 1.500 Zeichen oder 35 Zeilen werden nicht über das Tool gesendet.
-- Danach ist Touch ID oder das Mac-Passwort nötig. Schlägt die Abfrage fehl, wird nicht gesendet (fail closed).
-- Wird der Entwurf während der Bestätigung verändert, wird nicht gesendet.
-- Warnungen im Dialog: Adressen mit Nicht-ASCII-Zeichen, Bcc, mehr als 5 Empfänger, Anhänge, unsichtbare Zeichen. Bei Antworten meldet das Tool eine Reply-To-Umleitung im Ergebnis.
-- Eingaben werden am Server geprüft: nur ASCII-Adressen, max. 20 pro Feld und 30 insgesamt, Text bis 20.000 Zeichen, max. 25 Entwürfe pro Sitzung.
-- Aus gelesenen Mails werden unsichtbare Steuerzeichen und Bidi-Zeichen entfernt.
+- `body` replaces your own text above the history (`body_mode: "replace"`) or goes before it (`"prepend"`). Quoted history, forwarded mail and signature stay unchanged.
+- `subject` changes the subject, `to`/`cc`/`bcc` add recipients, `remove_recipients` removes addresses.
+- Saved drafts are opened in Mail for a moment, saved and closed again. They get a new `saved_draft_id`. Drafts without a subject, or with a window already open, are rejected.
+- The Mac must be unlocked because the draft window comes to the front for about ten seconds. Do not use mouse or keyboard during that time.
 
-Restrisiko: Prompt-Injection lässt sich nicht vollständig verhindern; Entwürfe entstehen ohne Rückfrage, werden aber nie ohne Dialog und Touch ID gesendet.
+How it works: Mail does not give scripts the text of replies, and setting the text by script would delete the history. MailBridge therefore reads the text through Accessibility (select and copy in the draft window), separates your text from the history (at lines like "On … wrote:"), selects exactly your text line by line and pastes the new one. If the selection does not match exactly, it stops before changing anything. A signature is deselected for a moment and then restored. Finally it checks that history and signature are still identical and reports this as `quote_intact`.
 
-## Installation
+Mail is supported in English and German. Editing has only been tested with Mail in German.
+
+## Security
+
+Mail content comes from third parties and may try to steer the model (prompt injection). That is why permission to send lives outside the model:
+
+- Only new drafts (no replies) created by the server in the same session can be sent. Data for the check, such as the subject, comes from the server, not from the model. After a text change with `mail_update_draft` sending through the tool is blocked, because Mail would still report the old text and the preview would be wrong.
+- Before sending, Mail shows a dialog with sender, all recipients (including Bcc) and the complete text. Blank lines are collapsed and invisible characters removed. Texts over 1,500 characters or 35 lines are not sent through the tool.
+- Then Touch ID or your Mac password is required. If that fails, nothing is sent.
+- If the recipients or text change during confirmation, nothing is sent.
+- The dialog warns about non-ASCII addresses, Bcc, more than 5 recipients, attachments and invisible characters. For replies the tool reports a Reply-To redirect.
+- Input is checked on the server: ASCII addresses only, at most 20 per field and 30 in total, text up to 20,000 characters, at most 25 new drafts and 50 edits per session.
+- Invisible control and bidi characters are removed from mails that are read.
+- Editing never sends. Added and removed recipients are listed in the result.
+
+Remaining risks:
+
+- Prompt injection cannot be ruled out completely. Drafts are created without asking, but never sent without the dialog and Touch ID.
+- If you change a draft by hand in Mail, the send preview may still show the old text. Read the draft window before you confirm.
+- Updates are loaded over HTTPS and checked for SHA-256, bundle ID, version and signature integrity. Without an Apple developer account there is no publisher signature, so anyone with access to the GitHub account could ship an update.
+
+## Development
 
 ```bash
-npx @anthropic-ai/mcpb pack . apple-mail-mcp.mcpb
+cd MenuBarApp
+./build.sh            # -> build/MailBridge.app
+./build.sh --install  # also copy to /Applications and start
+./test.sh             # config changes and update flow, only in temporary folders
 ```
 
-Oder die fertige `.mcpb` aus den [Releases](https://github.com/johannes-stuschka/apple-mail-mcp/releases) laden. Die `.mcpb`-Datei per Doppelklick in Claude Desktop installieren. Beim ersten Aufruf fragt macOS, ob Claude die Mail-App steuern darf.
+The Xcode Command Line Tools are enough. The app needs macOS 13 or later.
 
-## Aufbau
+- `manifest.json`: manifest of the Claude extension
+- `icon.png`: extension icon, generated from `MenuBarApp/AppIcon.svg` with `swift make-icons.swift`
+- `server/index.js`: MCP server (stdio, JSON-RPC), input checks
+- `server/mail.jxa.js`: access to Apple Mail, replies, draft editing, dialog, Touch ID
+- `MenuBarApp/`: menu bar app (SwiftUI)
 
-- `manifest.json`: MCPB-Manifest
-- `server/index.js`: MCP-Server (stdio, JSON-RPC), Eingabeprüfung, Entwurfsliste
-- `server/mail.jxa.js`: Zugriff auf Apple Mail per JXA, Antworten, Dialog, Touch ID
+### Release a new version
 
-Voraussetzungen: macOS, Apple Mail mit eingerichteten Konten, Claude Desktop.
+1. Raise the version in `manifest.json` and `server/index.js` and merge to `main`.
+2. Push a matching tag, e.g. `git tag v1.3.0 && git push origin v1.3.0`.
 
-## Lizenz
+The GitHub Action (`.github/workflows/release.yml`) then builds app and extension and publishes them as a release. It stops if tag and version do not match. On pull requests it only builds and tests.
+
+## License
 
 MIT
