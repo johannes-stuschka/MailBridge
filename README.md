@@ -23,7 +23,7 @@ Every app except Claude Desktop also needs [Node.js](https://nodejs.org).
 
 ### Updates
 
-The app asks GitHub for a new version at launch and once a day, and installs it when you click Update. Afterwards, click Update next to Claude Desktop as well. All other apps get the new server automatically after a restart.
+The app asks GitHub for a new version at launch and once a day, and installs it when you click Update. You can also click Check for Updates at the top of the window. Afterwards, click Update next to Claude Desktop as well. All other apps get the new server automatically after a restart.
 
 ## Tools
 

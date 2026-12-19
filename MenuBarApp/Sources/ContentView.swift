@@ -45,6 +45,11 @@ struct ContentView: View {
             Text(model.bundledVersion).font(.caption).foregroundStyle(.secondary)
             Spacer()
             if model.busy { ProgressView().controlSize(.small) }
+            if model.update == nil {
+                Button("Check for Updates") { model.checkForUpdates() }
+                    .controlSize(.small)
+                    .disabled(model.busy)
+            }
         }
     }
 
