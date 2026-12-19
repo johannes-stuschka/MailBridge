@@ -28,7 +28,8 @@ lipo -create -output "$APP/Contents/MacOS/$BIN" "$WORK/obj/$BIN-arm64" "$WORK/ob
 sed "s/__VERSION__/$VERSION/g" Info.plist > "$APP/Contents/Info.plist"
 
 # Server mitliefern (daraus baut die App die .mcpb für Claude Desktop)
-cp -X "$ROOT/manifest.json" "$ROOT/LICENSE" "$ROOT/README.md" "$APP/Contents/Resources/mcp/"
+cp -X AppIcon.icns "$APP/Contents/Resources/"
+cp -X "$ROOT/manifest.json" "$ROOT/icon.png" "$ROOT/LICENSE" "$ROOT/README.md" "$APP/Contents/Resources/mcp/"
 cp -RX "$ROOT/server" "$APP/Contents/Resources/mcp/server"
 
 # Ad-hoc-Signatur (lokal gebaut, kein Gatekeeper-Problem)
