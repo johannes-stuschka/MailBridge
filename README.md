@@ -51,7 +51,7 @@ Voraussetzung ist dieselbe Berechtigung wie für Antworten (Gerätesteuerung und
 
 ## Menüleisten-App
 
-`MenuBarApp/` enthält eine kleine SwiftUI-App (macOS 13+), die als Briefumschlag-Symbol in der Menüleiste sitzt:
+`MenuBarApp/` enthält eine kleine SwiftUI-App (macOS 13+), die als Symbol (Umschlag mit zwei Pfeilen, mit Punkt solange nichts eingerichtet ist) in der Menüleiste sitzt:
 
 - **Apps:** MailBridge mit einem Klick zu Claude Desktop (als Erweiterung, bringt Node mit), Claude Code, Cursor, VS Code, LM Studio und ChatGPT/Codex hinzufügen oder daraus entfernen. Angezeigt werden nur installierte Programme. Geänderte Config-Dateien werden vorher als `.bak` gesichert, Claude Code läuft über `claude mcp add`. „Copy Config“ kopiert die Standard-Config für alle übrigen Programme. Außer Claude Desktop brauchen alle Node.js.
 - **Apple Mail:** testet, ob Mail per Skript erreichbar ist.
@@ -97,6 +97,7 @@ Oder die fertige `.mcpb` aus den [Releases](https://github.com/johannes-stuschka
 ## Aufbau
 
 - `manifest.json`: MCPB-Manifest
+- `icon.png`: Icon der Claude-Erweiterung, erzeugt aus `MenuBarApp/AppIcon.svg` mit `swift make-icons.swift`
 - `server/index.js`: MCP-Server (stdio, JSON-RPC), Eingabeprüfung, Entwurfsliste
 - `server/mail.jxa.js`: Zugriff auf Apple Mail per JXA, Antworten, Entwürfe bearbeiten, Dialog, Touch ID
 - `MenuBarApp/`: Menüleisten-App zum Einrichten (SwiftUI, `build.sh`)

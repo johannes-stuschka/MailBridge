@@ -43,8 +43,6 @@ final class SetupModel: ObservableObject {
 
     var isReady: Bool { extensionCurrent || otherClients.contains { $0.configured } }
 
-    var menuBarSymbol: String { isReady ? "envelope" : "envelope.badge" }
-
     var extensionCurrent: Bool {
         installedExtension.map { Self.compare($0.version, bundledVersion) >= 0 } ?? false
     }

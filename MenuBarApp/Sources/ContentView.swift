@@ -32,7 +32,7 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "envelope").font(.title2)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
             Text("MailBridge").font(.headline)
             Text(model.bundledVersion).font(.caption).foregroundStyle(.secondary)
             Spacer()
