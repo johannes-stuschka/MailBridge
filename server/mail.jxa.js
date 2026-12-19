@@ -378,7 +378,7 @@ function dispatch(action, args) {
     var bcc = addr(() => d.bccRecipients());
     var all = to.concat(cc, bcc);
     if (all.length === 0) throw new Error('Entwurf hat keine Empfaenger.');
-    if (all.length > 30) throw new Error('Mehr als 30 Empfaenger - aus Sicherheitsgruenden nicht ueber Claude senden.');
+    if (all.length > 30) throw new Error('Mehr als 30 Empfaenger - aus Sicherheitsgruenden nicht ueber MailBridge senden.');
 
     var content = String(safe(() => d.content(), ''));
     var contentD = displayNorm(content);
@@ -398,7 +398,7 @@ function dispatch(action, args) {
     var attachments = safe(() => d.mailAttachments().length, 0);
     if (attachments) warnings.push(attachments + ' Anhang/Anhaenge');
 
-    var summary = 'Claude moechte diese E-Mail senden:\n\n' +
+    var summary = 'Dein KI-Programm moechte ueber MailBridge diese E-Mail senden:\n\n' +
       (warnings.length ? '⚠ ' + warnings.join('\n⚠ ') + '\n\n' : '') +
       'Von: ' + String(safe(() => d.sender(), '(Standardkonto)')) + '\n' +
       'An: ' + to.join(', ') + '\n' +
@@ -476,7 +476,7 @@ function createReply(Mail, args, bodyText) {
     reply_warning: replyWarning,
     note: inserted === 'pasted'
       ? 'Antwort ist in Mail als Fenster offen, Text oben eingefuegt, Verlauf unveraendert. Nichts wurde gesendet; bitte in Mail pruefen und selbst senden.'
-      : 'Antwortfenster ist offen, aber der Text konnte nicht automatisch eingefuegt werden (Berechtigung fuer Claude unter Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff fehlt, oder das Fenster war nicht im Vordergrund). ' +
+      : 'Antwortfenster ist offen, aber der Text konnte nicht automatisch eingefuegt werden (Berechtigung fuer das KI-Programm unter Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff fehlt, oder das Fenster war nicht im Vordergrund). ' +
         'Der Text liegt in der Zwischenablage: im Antwortfenster oben Cmd+V druecken. Nichts wurde gesendet.'
   };
 }
@@ -541,7 +541,7 @@ function listDrafts(Mail, args) {
     open_windows: open,
     saved_drafts_total: totalSaved,
     saved_drafts: saved,
-    hinweis: 'open_windows: per draft_id bearbeitbar (nur von Claude angelegte Fenster, Text siehe gleicher Betreff in saved_drafts). saved_drafts: per saved_draft_id bearbeitbar (wird dafuer in Mail geoeffnet). ' +
+    hinweis: 'open_windows: per draft_id bearbeitbar (nur von MailBridge angelegte Fenster, Text siehe gleicher Betreff in saved_drafts). saved_drafts: per saved_draft_id bearbeitbar (wird dafuer in Mail geoeffnet). ' +
       'Volltext eines gespeicherten Entwurfs: mail_get_message mit id, account und mailbox aus dieser Liste.'
   };
 }
@@ -936,7 +936,7 @@ function updateDraft(Mail, args) {
   var hasSaved = args.saved_draft_id !== undefined && args.saved_draft_id !== null;
   var hasBody = args.body !== undefined && args.body !== null;
   if (!axOk && (hasSaved || hasBody)) {
-    throw new Error('Nichts geaendert: Dafuer braucht Claude die Berechtigung unter Systemeinstellungen > ' +
+    throw new Error('Nichts geaendert: Dafuer braucht das KI-Programm (z. B. Claude) die Berechtigung unter Systemeinstellungen > ' +
       'Datenschutz & Sicherheit > Geraetesteuerung und Datenzugriff (Bedienungshilfen).');
   }
   if (hasSaved) return updateSavedDraft(Mail, SE, proc, args, parseInt(args.saved_draft_id, 10));

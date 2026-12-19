@@ -31,19 +31,23 @@ final class SetupModel: ObservableObject {
     @Published private(set) var installedExtension: InstalledExtension?
     @Published private(set) var configEntryPresent = false
     @Published private(set) var claudeInstalled = false
+    /// Installierte weitere KI-Programme und ob MailBridge dort eingetragen ist
+    @Published private(set) var otherClients: [(client: AIClient, configured: Bool)] = []
 
     let bundledVersion: String
 
     init() {
         bundledVersion = Self.readBundledVersion() ?? "?"
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        // Andere Programme starten die Kopie: nach einem App-Update mitziehen
+        if FileManager.default.fileExists(atPath: Paths.serverCopy.path) { try? Self.copyServer() }
         refresh()
     }
 
     // MARK: - Anzeige
 
     var isReady: Bool {
-        claude.state == .ok && (extensionCheck.state == .ok || configCheck.state == .ok)
+        (claude.state == .ok && (extensionCheck.state == .ok || configCheck.state == .ok)) || otherClients.contains { $0.configured }
     }
 
     var menuBarSymbol: String { isReady ? "envelope" : "envelope.badge" }
@@ -56,6 +60,10 @@ final class SetupModel: ObservableObject {
     // MARK: - Status
 
     func refresh() {
+        otherClients = AIClient.all.filter { c in
+            c.bundleIDs.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+        }.map { ($0, $0.isConfigured()) }
+
         let claudeURL = Self.claudeAppURL()
         claudeInstalled = claudeURL != nil
         if claudeURL == nil {
@@ -149,7 +157,7 @@ final class SetupModel: ObservableObject {
                     throw SetupError("Node.js nicht gefunden. Entweder Node.js installieren oder „In Claude Desktop installieren“ nutzen (bringt Node mit).")
                 }
                 try Self.copyServer()
-                try Self.updateConfig { servers in
+                try ConfigFile.updateJSON(Paths.claudeConfig, key: "mcpServers") { servers in
                     servers[Paths.configKey] = ["command": node, "args": [Paths.serverCopyEntry.path]] as [String: Any]
                 }
                 result = "In claude_desktop_config.json eingetragen (Node: \(node)). Claude Desktop neu starten, damit es greift."
@@ -166,7 +174,7 @@ final class SetupModel: ObservableObject {
 
     func removeConfigEntry() {
         do {
-            try Self.updateConfig { servers in servers.removeValue(forKey: Paths.configKey) }
+            try ConfigFile.updateJSON(Paths.claudeConfig, key: "mcpServers") { servers in servers.removeValue(forKey: Paths.configKey) }
             message = "Eintrag aus claude_desktop_config.json entfernt. Claude Desktop neu starten."
         } catch {
             message = "Entfernen fehlgeschlagen: \(error.localizedDescription)"
@@ -174,32 +182,73 @@ final class SetupModel: ObservableObject {
         refresh()
     }
 
-    /// Befehl für Claude Code in die Zwischenablage legen
-    func copyClaudeCodeCommand() {
+    // MARK: - Weitere KI-Programme
+
+    func toggleClient(_ client: AIClient, configured: Bool) {
         busy = true
         Task.detached {
             let text: String
-            var command: String?
             do {
-                guard let node = Shell.findNode() else {
-                    throw SetupError("Node.js nicht gefunden. Claude Code braucht Node.js.")
+                if configured {
+                    try client.remove()
+                    text = "MailBridge aus \(client.name) entfernt. \(client.name) neu starten."
+                } else {
+                    let node = try Self.requireNode()
+                    try Self.copyServer()
+                    try client.add(node: node, script: Paths.serverCopyEntry.path)
+                    text = "MailBridge in \(client.name) eingetragen. \(client.name) neu starten und unten die Berechtigungen für \(client.name) erteilen."
                 }
-                try Self.copyServer()
-                command = "claude mcp add --scope user \(Paths.configKey) -- \"\(node)\" \"\(Paths.serverCopyEntry.path)\""
-                text = "Befehl kopiert. Im Terminal einfügen und ausführen. Für Antworten zusätzlich „claude.app“ (bzw. dein Terminal) unter Gerätesteuerung und Datenzugriff erlauben."
             } catch {
-                text = error.localizedDescription
+                text = "\(client.name): \(error.localizedDescription)"
             }
-            let cmd = command
             await MainActor.run {
-                if let cmd {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(cmd, forType: .string)
-                }
                 self.busy = false
                 self.message = text
+                self.refresh()
             }
         }
+    }
+
+    /// Befehl für Claude Code in die Zwischenablage legen
+    func copyClaudeCodeCommand() {
+        copySetup(done: "Befehl kopiert. Im Terminal einfügen und ausführen. Für Antworten zusätzlich „claude.app“ (bzw. dein Terminal) unter Gerätesteuerung und Datenzugriff erlauben.") { node, script in
+            "claude mcp add --scope user \(Paths.configKey) -- \"\(node)\" \"\(script)\""
+        }
+    }
+
+    func copyStandardConfig() {
+        copySetup(done: "Standard-Config kopiert. In die MCP-Einstellungen des anderen KI-Programms einfügen (meist eine Datei mit „mcpServers“).") {
+            try ConfigFile.standardJSON(node: $0, script: $1)
+        }
+    }
+
+    private func copySetup(done: String, _ make: @escaping @Sendable (String, String) throws -> String) {
+        busy = true
+        Task.detached {
+            let result = Result {
+                let node = try Self.requireNode()
+                try Self.copyServer()
+                return try make(node, Paths.serverCopyEntry.path)
+            }
+            await MainActor.run {
+                self.busy = false
+                switch result {
+                case .success(let text):
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    self.message = done
+                case .failure(let error):
+                    self.message = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    nonisolated static func requireNode() throws -> String {
+        guard let node = Shell.findNode() else {
+            throw SetupError("Node.js nicht gefunden. Bitte von nodejs.org installieren. Nur die Claude-Desktop-Erweiterung bringt Node selbst mit.")
+        }
+        return node
     }
 
     // MARK: - Claude neu starten
@@ -328,31 +377,6 @@ final class SetupModel: ObservableObject {
         return args.first(where: { $0.hasSuffix(".js") }) ?? args.first ?? ""
     }
 
-    /// Ändert mcpServers in claude_desktop_config.json, lässt alles andere unverändert und legt vorher eine Sicherung an.
-    nonisolated static func updateConfig(_ change: (inout [String: Any]) -> Void) throws {
-        let fm = FileManager.default
-        var cfg: [String: Any] = [:]
-        if fm.fileExists(atPath: Paths.claudeConfig.path) {
-            let data = try Data(contentsOf: Paths.claudeConfig)
-            if !data.isEmpty {
-                guard let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                    throw SetupError("claude_desktop_config.json ist kein gültiges JSON. Bitte erst von Hand reparieren, die Datei wurde nicht verändert.")
-                }
-                cfg = parsed
-            }
-            let backup = Paths.claudeConfig.appendingPathExtension("bak")
-            try? fm.removeItem(at: backup)
-            try fm.copyItem(at: Paths.claudeConfig, to: backup)
-        } else {
-            try fm.createDirectory(at: Paths.claudeSupport, withIntermediateDirectories: true)
-        }
-        var servers = cfg["mcpServers"] as? [String: Any] ?? [:]
-        change(&servers)
-        cfg["mcpServers"] = servers
-        let out = try JSONSerialization.data(withJSONObject: cfg, options: [.prettyPrinted, .withoutEscapingSlashes])
-        try out.write(to: Paths.claudeConfig, options: .atomic)
-    }
-
     /// Kopiert den mitgelieferten Server nach ~/Library/Application Support/MailBridge
     nonisolated static func copyServer() throws {
         guard let src = Paths.bundledMCP else { throw SetupError("Server-Dateien fehlen im App-Bundle.") }
@@ -372,10 +396,4 @@ final class SetupModel: ObservableObject {
         }
         return 0
     }
-}
-
-struct SetupError: LocalizedError {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var errorDescription: String? { text }
 }

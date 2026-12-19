@@ -1,6 +1,6 @@
 # MailBridge
 
-Lokaler MCP-Server für Claude Desktop, der Apple Mail auf dem Mac liest, Entwürfe anlegt und auf Mails antwortet. Er kommt ohne Fremdabhängigkeiten, Passwort oder Netzwerkzugriff aus und greift über JavaScript for Automation (JXA) direkt auf die Mail-App zu.
+Lokaler MCP-Server für Claude Desktop, Cursor, VS Code, LM Studio, ChatGPT/Codex und andere Programme mit lokaler MCP-Unterstützung, der Apple Mail auf dem Mac liest, Entwürfe anlegt und auf Mails antwortet. Er kommt ohne Fremdabhängigkeiten, Passwort oder Netzwerkzugriff aus und greift über JavaScript for Automation (JXA) direkt auf die Mail-App zu.
 
 ## Einrichtung: so funktioniert es
 
@@ -55,7 +55,8 @@ Voraussetzung ist dieselbe Berechtigung wie für Antworten (Gerätesteuerung und
 
 - Status: Claude Desktop installiert/gestartet, Erweiterung installiert und Version, Eintrag in `claude_desktop_config.json`, Mail-Test.
 - „In Claude Desktop installieren/aktualisieren“: packt den mitgelieferten Server als `.mcpb` und öffnet ihn mit Claude Desktop (dort Installation bestätigen).
-- Erweitert: Einrichtung ohne Erweiterung über `claude_desktop_config.json` (braucht Node.js, legt vorher `claude_desktop_config.json.bak` an) und Befehl für Claude Code kopieren.
+- Erweitert: Einrichtung ohne Erweiterung über `claude_desktop_config.json` (braucht Node.js, legt vorher `claude_desktop_config.json.bak` an).
+- Andere KI-Programme: trägt den Server bei installiertem Cursor (`~/.cursor/mcp.json`), VS Code (`~/Library/Application Support/Code/User/mcp.json`), LM Studio (`~/.lmstudio/mcp.json`) und ChatGPT/Codex (`~/.codex/config.toml`) ein oder aus, jeweils mit Sicherung als `.bak`. Für Claude Code und alle übrigen lässt sich Befehl bzw. Standard-Config kopieren. Braucht Node.js.
 - Knöpfe für Automation und Gerätesteuerung in den Systemeinstellungen, Claude neu starten, beim Anmelden starten.
 
 Bauen (Xcode Command Line Tools reichen):
@@ -66,7 +67,9 @@ cd MenuBarApp
 ./build.sh --install  # zusätzlich nach /Applications kopieren und starten
 ```
 
-Ob Claude selbst die Berechtigungen hat, kann die App nicht auslesen (macOS gibt das nur für die eigene App heraus). „Mail testen“ prüft mit der Berechtigung der App, ob Mail per Skript erreichbar ist.
+Ob das KI-Programm selbst die Berechtigungen hat, kann die App nicht auslesen (macOS gibt das nur für die eigene App heraus). „Mail testen“ prüft mit der Berechtigung der App, ob Mail per Skript erreichbar ist.
+
+Test der Config-Änderungen: `./test.sh` in `MenuBarApp/`.
 
 ## Sicherheitsmodell
 

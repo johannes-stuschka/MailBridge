@@ -288,7 +288,7 @@ function runOsa(action, args) {
           if (/-1743|not authorized|Not authorized/.test(detail)) {
             return reject(new Error(
               'macOS hat den Zugriff auf Mail verweigert. Freigeben unter Systemeinstellungen > ' +
-              'Datenschutz & Sicherheit > Automation (Claude > Mail).'));
+              'Datenschutz & Sicherheit > Automation (KI-Programm, z. B. Claude > Mail).'));
           }
           if (err.killed) return reject(new Error('Zeitueberschreitung bei der Mail-Abfrage (grosses Postfach?).'));
           if (err.code === 'ENOENT') return reject(new Error('osascript nicht gefunden - dieser Server laeuft nur auf macOS.'));
