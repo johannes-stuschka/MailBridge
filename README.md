@@ -1,4 +1,4 @@
-# Apple Mail MCP
+# MailBridge
 
 Lokaler MCP-Server für Claude Desktop, der Apple Mail auf dem Mac liest, Entwürfe anlegt und auf Mails antwortet. Er kommt ohne Fremdabhängigkeiten, Passwort oder Netzwerkzugriff aus und greift über JavaScript for Automation (JXA) direkt auf die Mail-App zu.
 
@@ -62,7 +62,7 @@ Bauen (Xcode Command Line Tools reichen):
 
 ```bash
 cd MenuBarApp
-./build.sh            # -> build/Apple Mail MCP.app
+./build.sh            # -> build/MailBridge.app
 ./build.sh --install  # zusätzlich nach /Applications kopieren und starten
 ```
 
@@ -86,7 +86,7 @@ Restrisiko: Prompt-Injection lässt sich nicht vollständig verhindern; Entwürf
 ## Installation
 
 ```bash
-npx @anthropic-ai/mcpb pack . apple-mail-mcp.mcpb
+npx @anthropic-ai/mcpb pack . mailbridge.mcpb
 ```
 
 Oder die fertige `.mcpb` aus den [Releases](https://github.com/johannes-stuschka/apple-mail-mcp/releases) laden. Die `.mcpb`-Datei per Doppelklick in Claude Desktop installieren. Beim ersten Aufruf fragt macOS, ob Claude die Mail-App steuern darf.

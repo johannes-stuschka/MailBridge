@@ -109,7 +109,7 @@ final class SetupModel: ObservableObject {
         busy = true
         let version = bundledVersion
         Task.detached {
-            let out = FileManager.default.temporaryDirectory.appendingPathComponent("apple-mail-mcp-\(version).mcpb")
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("mailbridge-\(version).mcpb")
             try? FileManager.default.removeItem(at: out)
             let r = Shell.run("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--noextattr", "--noacl", src.path, out.path])
             await MainActor.run {
@@ -251,7 +251,7 @@ final class SetupModel: ObservableObject {
     nonisolated static func parseMailTest(_ r: ShellResult) -> Check {
         if !r.ok {
             if r.stderr.contains("-1743") || r.stderr.lowercased().contains("not authorized") {
-                return Check(state: .error, text: "Zugriff verweigert. Unter Automation „Apple Mail MCP“ > Mail erlauben.")
+                return Check(state: .error, text: "Zugriff verweigert. Unter Automation „MailBridge“ > Mail erlauben.")
             }
             return Check(state: .error, text: "Fehler: \(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))")
         }
@@ -353,7 +353,7 @@ final class SetupModel: ObservableObject {
         try out.write(to: Paths.claudeConfig, options: .atomic)
     }
 
-    /// Kopiert den mitgelieferten Server nach ~/Library/Application Support/Apple Mail MCP
+    /// Kopiert den mitgelieferten Server nach ~/Library/Application Support/MailBridge
     nonisolated static func copyServer() throws {
         guard let src = Paths.bundledMCP else { throw SetupError("Server-Dateien fehlen im App-Bundle.") }
         let fm = FileManager.default

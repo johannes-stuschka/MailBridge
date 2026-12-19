@@ -1,6 +1,6 @@
 #!/bin/bash
-# Baut "Apple Mail MCP.app" (Menüleisten-App) mit den Xcode Command Line Tools.
-#   ./build.sh            -> build/Apple Mail MCP.app
+# Baut "MailBridge.app" (Menüleisten-App) mit den Xcode Command Line Tools.
+#   ./build.sh            -> build/MailBridge.app
 #   ./build.sh --install  -> zusätzlich nach /Applications kopieren und starten
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -8,8 +8,8 @@ ROOT="$(cd .. && pwd)"
 # Außerhalb des Projekts bauen: in iCloud-Ordnern (Dokumente) hängt macOS Finder-Attribute an, codesign bricht dann ab
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-APP="$WORK/Apple Mail MCP.app"
-BIN="AppleMailMCP"
+APP="$WORK/MailBridge.app"
+BIN="MailBridge"
 
 command -v swiftc >/dev/null || { echo "swiftc fehlt: xcode-select --install"; exit 1; }
 VERSION="$(/usr/bin/plutil -extract version raw -o - "$ROOT/manifest.json")"
@@ -36,12 +36,12 @@ codesign --force --deep --sign - "$APP"
 rm -rf build
 mkdir build
 cp -R "$APP" build/
-echo "Fertig: $(pwd)/build/Apple Mail MCP.app (Server $VERSION)"
+echo "Fertig: $(pwd)/build/MailBridge.app (Server $VERSION)"
 
 if [[ "${1:-}" == "--install" ]]; then
   pkill -x "$BIN" 2>/dev/null || true
-  rm -rf "/Applications/Apple Mail MCP.app"
+  rm -rf "/Applications/MailBridge.app"
   cp -R "$APP" /Applications/
-  open "/Applications/Apple Mail MCP.app"
-  echo "Installiert und gestartet: /Applications/Apple Mail MCP.app"
+  open "/Applications/MailBridge.app"
+  echo "Installiert und gestartet: /Applications/MailBridge.app"
 fi

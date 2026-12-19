@@ -26,6 +26,7 @@ struct ContentView: View {
         }
         .padding(14)
         .frame(width: 360)
+        .background(MenuBarPin())
         .onAppear { model.refresh() }
     }
 
@@ -34,7 +35,7 @@ struct ContentView: View {
             Image(systemName: "envelope")
                 .font(.title2)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Apple Mail MCP").font(.headline)
+                Text("MailBridge").font(.headline)
                 Text("Server-Version \(model.bundledVersion)").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
