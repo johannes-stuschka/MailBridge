@@ -215,6 +215,58 @@ function authenticate(reason) {
   }
 }
 
+// Zeigt Absender, alle Empfaenger und den vollstaendigen Text und verlangt danach Touch ID bzw. das Mac-Passwort.
+// Liefert null, wenn beides bestaetigt ist, sonst den Grund.
+function confirmSend(Mail, info) {
+  var OWN_MAX_CHARS = 1500;
+  var OWN_MAX_LINES = 35;
+  var all = info.to.concat(info.cc, info.bcc);
+  if (all.length > 30) throw new Error('More than 30 recipients - not sent through MailBridge for safety reasons.');
+  var ownD = displayNorm(info.text);
+  if (ownD.length > OWN_MAX_CHARS || ownD.split('\n').length > OWN_MAX_LINES) {
+    throw new Error('Text is too long for a complete preview (' + ownD.length + ' characters, ' +
+      ownD.split('\n').length + ' lines; max. ' + OWN_MAX_CHARS + '/' + OWN_MAX_LINES + '). ' +
+      'Not sent - please read the draft in Mail and send it yourself.');
+  }
+
+  var warnings = [];
+  var inv = countInvisible(info.text) + countInvisible(info.subject);
+  if (inv) warnings.push(inv + ' invisible control characters in the text');
+  all.forEach(a => { if (!isAscii(a)) warnings.push('Address with special characters (possible lookalike): ' + a); });
+  if (info.bcc.length) warnings.push('Has Bcc recipients');
+  if (all.length > 5) warnings.push(all.length + ' recipients');
+  if (info.attachments) warnings.push(info.attachments + (info.attachments === 1 ? ' attachment' : ' attachments'));
+
+  var summary = 'Your AI app wants to send this email through MailBridge:\n\n' +
+    (warnings.length ? '⚠ ' + warnings.join('\n⚠ ') + '\n\n' : '') +
+    'From: ' + info.from + '\n' +
+    'To: ' + info.to.join(', ') + '\n' +
+    (info.cc.length ? 'Cc: ' + info.cc.join(', ') + '\n' : '') +
+    (info.bcc.length ? 'Bcc: ' + info.bcc.join(', ') + '\n' : '') +
+    'Subject: ' + displayNorm(info.subject) + '\n\n' +
+    '--- Text (complete, ' + ownD.length + ' characters) ---\n' + ownD;
+
+  var answer;
+  try {
+    Mail.includeStandardAdditions = true;
+    Mail.activate();
+    answer = Mail.displayDialog(summary, {
+      withTitle: 'Send email?',
+      buttons: ['Don’t Send', 'Send'],
+      defaultButton: 'Don’t Send',
+      cancelButton: 'Don’t Send',
+      withIcon: 'caution',
+      givingUpAfter: 120
+    });
+  } catch (e) {
+    return 'Declined on the Mac, or the dialog could not be shown.';
+  }
+  if (!answer || answer.gaveUp || answer.buttonReturned !== 'Send') return 'Not confirmed on the Mac (timed out or declined).';
+
+  var auth = authenticate('send an email to ' + info.to.concat(info.cc).join(', '));
+  return auth.ok ? null : auth.reason + ' Nothing was sent.';
+}
+
 function getAccount(Mail, name) {
   var accounts = Mail.accounts();
   var wanted = String(name).toLowerCase();
@@ -234,6 +286,13 @@ function findBox(acct, mailboxName) {
   return null;
 }
 
+// Konten, die in MailBridge als IMAP-Konto eingerichtet sind, fragt der Server direkt ab
+function viaImap(a, args) {
+  var skip = args.skip_addresses || [];
+  if (!skip.length) return false;
+  return safe(() => a.emailAddresses(), []).some(e => skip.indexOf(String(e).toLowerCase()) >= 0);
+}
+
 // Liefert die Liste der zu durchsuchenden Postfaecher.
 // Ohne account: die INBOX jedes aktiven Kontos (Mail.inbox deckt nicht alle ab).
 function getMailboxes(Mail, args) {
@@ -244,7 +303,7 @@ function getMailboxes(Mail, args) {
   }
   var result = [];
   Mail.accounts().forEach(a => {
-    if (safe(() => a.enabled(), true) === false) return;
+    if (safe(() => a.enabled(), true) === false || viaImap(a, args)) return;
     var b = safe(() => findBox(a, 'INBOX'), null);
     if (b) result.push(b);
   });
@@ -305,7 +364,7 @@ function dispatch(action, args) {
   }
 
   if (action === 'list_mailboxes') {
-    var accts = args.account ? [getAccount(Mail, args.account)] : Mail.accounts();
+    var accts = args.account ? [getAccount(Mail, args.account)] : Mail.accounts().filter(a => !viaImap(a, args));
     var result = [];
     accts.forEach(a => {
       var an = safe(() => a.name(), '');
@@ -322,7 +381,8 @@ function dispatch(action, args) {
 
   if (action === 'list_messages') {
     var boxesL = getMailboxes(Mail, args);
-    var limit = clamp(args.limit, 1, 100, 20);
+    // Mit IMAP-Konten blaettert der Server selbst und braucht alles ab der ersten Mail
+    var limit = clamp(args.limit, 1, args.skip_addresses ? 100100 : 100, 20);
     var offset = clamp(args.offset, 0, 100000, 0);
     var need = offset + limit;
     var collected = [];
@@ -414,8 +474,6 @@ function dispatch(action, args) {
   }
 
   if (action === 'send_draft') {
-    var OWN_MAX_CHARS = 1500;
-    var OWN_MAX_LINES = 35;
     var did = parseInt(args.draft_id, 10);
     if (isNaN(did)) throw new Error('"draft_id" is missing or not a number.');
     var d = Mail.outgoingMessages.byId(did);
@@ -433,56 +491,14 @@ function dispatch(action, args) {
     var bcc = addr(() => d.bccRecipients());
     var all = to.concat(cc, bcc);
     if (all.length === 0) throw new Error('The draft has no recipients.');
-    if (all.length > 30) throw new Error('More than 30 recipients - not sent through MailBridge for safety reasons.');
 
     var content = String(safe(() => d.content(), ''));
     var contentD = displayNorm(content);
-    var ownD = contentD;
-    if (ownD.length > OWN_MAX_CHARS || ownD.split('\n').length > OWN_MAX_LINES) {
-      throw new Error('Text is too long for a complete preview (' + ownD.length + ' characters, ' +
-        ownD.split('\n').length + ' lines; max. ' + OWN_MAX_CHARS + '/' + OWN_MAX_LINES + '). ' +
-        'Not sent - please read it in the open window and send it yourself.');
-    }
-
-    var warnings = [];
-    var inv = countInvisible(content) + countInvisible(subj);
-    if (inv) warnings.push(inv + ' invisible control characters in the text');
-    all.forEach(a => { if (!isAscii(a)) warnings.push('Address with special characters (possible lookalike): ' + a); });
-    if (bcc.length) warnings.push('Has Bcc recipients');
-    if (all.length > 5) warnings.push(all.length + ' recipients');
-    var attachments = safe(() => d.mailAttachments().length, 0);
-    if (attachments) warnings.push(attachments + (attachments === 1 ? ' attachment' : ' attachments'));
-
-    var summary = 'Your AI app wants to send this email through MailBridge:\n\n' +
-      (warnings.length ? '⚠ ' + warnings.join('\n⚠ ') + '\n\n' : '') +
-      'From: ' + String(safe(() => d.sender(), '(default account)')) + '\n' +
-      'To: ' + to.join(', ') + '\n' +
-      (cc.length ? 'Cc: ' + cc.join(', ') + '\n' : '') +
-      (bcc.length ? 'Bcc: ' + bcc.join(', ') + '\n' : '') +
-      'Subject: ' + displayNorm(subj) + '\n\n' +
-      '--- Text (complete, ' + ownD.length + ' characters) ---\n' + ownD;
-
-    var answer;
-    try {
-      Mail.includeStandardAdditions = true;
-      Mail.activate();
-      answer = Mail.displayDialog(summary, {
-        withTitle: 'Send email?',
-        buttons: ['Don’t Send', 'Send'],
-        defaultButton: 'Don’t Send',
-        cancelButton: 'Don’t Send',
-        withIcon: 'caution',
-        givingUpAfter: 120
-      });
-    } catch (e) {
-      return { sent: false, reason: 'Declined on the Mac, or the dialog could not be shown.' };
-    }
-    if (!answer || answer.gaveUp || answer.buttonReturned !== 'Send') {
-      return { sent: false, reason: 'Not confirmed on the Mac (timed out or declined).' };
-    }
-
-    var auth = authenticate('send an email to ' + to.concat(cc).join(', '));
-    if (!auth.ok) return { sent: false, reason: auth.reason + ' Nothing was sent.' };
+    var declined = confirmSend(Mail, {
+      from: String(safe(() => d.sender(), '(default account)')), to: to, cc: cc, bcc: bcc, subject: subj, text: content,
+      attachments: safe(() => d.mailAttachments().length, 0)
+    });
+    if (declined) return { sent: false, reason: declined };
 
     // Nach Dialog und Authentifizierung erneut pruefen, ob sich der Entwurf veraendert hat
     if (displayNorm(String(safe(() => d.content(), ''))) !== contentD ||
@@ -491,6 +507,41 @@ function dispatch(action, args) {
     }
     var okSend = safe(() => d.send(), false);
     return { sent: okSend !== false, to: to, cc: cc, bcc: bcc, subject: subj };
+  }
+
+  // Nur Bestaetigung (Dialog + Touch ID); verschickt wird danach vom Server per SMTP
+  if (action === 'confirm_send') {
+    var no = confirmSend(Mail, args);
+    return { confirmed: no === null, reason: no };
+  }
+
+  // Titel offener Mail-Fenster, ohne Mail zu starten oder nach vorn zu holen
+  if (action === 'open_titles') {
+    if (!Mail.running()) return [];
+    return Mail.windows().filter(w => safe(() => w.visible(), false)).map(w => String(safe(() => w.name(), '')).trim());
+  }
+
+  // Mail gleicht das Konto mit dem Server ab, damit neue Entwuerfe gleich erscheinen
+  if (action === 'sync_account') {
+    if (!Mail.running()) return false;
+    var wanted = String(args.address).toLowerCase();
+    Mail.accounts().filter(a => safe(() => a.emailAddresses(), []).some(e => String(e).toLowerCase() === wanted))
+      .forEach(a => Mail.synchronize({ with: a }));
+    return true;
+  }
+
+  // Serverdaten der Konten in Mail: die App fuellt damit die IMAP-Einrichtung vor. Passwoerter gibt Mail nicht heraus.
+  if (action === 'account_settings') {
+    return Mail.accounts().filter(a => safe(() => a.enabled(), true) !== false && !/pop/i.test(String(safe(() => a.accountType(), '')))).map(a => {
+      var out = safe(() => a.deliveryAccount(), null);
+      return {
+        name: safe(() => a.name(), ''),
+        email: String(safe(() => a.emailAddresses()[0], '')),
+        sender: safe(() => a.fullName(), ''),
+        imap: { host: safe(() => a.serverName(), ''), port: safe(() => a.port(), 0), username: safe(() => a.userName(), '') },
+        smtp: { host: out ? safe(() => out.serverName(), '') : '', port: out ? safe(() => out.port(), 0) : 0, username: out ? safe(() => out.userName(), '') : '' }
+      };
+    }).filter(a => a.email);
   }
 
   if (action === 'list_drafts') return listDrafts(Mail, args);
@@ -579,8 +630,10 @@ function listDrafts(Mail, args) {
   var totalSaved = 0;
   var ids = safe(() => draftsMailbox(Mail).messages.id(), []);
   totalSaved = ids.length;
+  var skipNames = args.skip_addresses ? Mail.accounts().filter(a => viaImap(a, args)).map(a => safe(() => a.name(), '')) : [];
   ids.slice(0, 400).forEach(id => {
     var m = draftsMailbox(Mail).messages.byId(id);
+    if (skipNames.length && skipNames.indexOf(safe(() => m.mailbox().account().name(), null)) >= 0) { totalSaved--; return; }
     var sm = safe(() => summarize(m), null);
     if (!sm) return;
     sm.saved_draft_id = sm.id;
