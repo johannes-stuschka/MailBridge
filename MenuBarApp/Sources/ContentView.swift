@@ -15,11 +15,17 @@ struct ContentView: View {
                 }
             }
             Divider()
-            appsSection
-            Divider()
-            mailSection
-            Divider()
-            permissionSection
+            if model.showsAccountForm {
+                AccountFormView()
+            } else {
+                appsSection
+                Divider()
+                mailSection
+                Divider()
+                imapSection
+                Divider()
+                permissionSection
+            }
             if let msg = model.message {
                 Text(msg)
                     .font(.callout)
@@ -102,6 +108,31 @@ struct ContentView: View {
         }
     }
 
+    private var imapSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("IMAP accounts").font(.subheadline.bold())
+            Text("Replies and drafts are saved directly on the mail server. You can keep using your Mac meanwhile.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(model.imapAccounts) { account in
+                let isDefault = account == model.imapAccounts.first
+                Row(state: .ok, title: account.name, detail: isDefault && model.imapAccounts.count > 1 ? "Default sender" : nil) {
+                    Menu("Options") {
+                        Button("Edit…") { model.editAccount(account) }
+                        if !isDefault { Button("Use as Default Sender") { model.makeDefault(account) } }
+                        Button("Remove") { model.removeAccount(account) }
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("Options for \(account.name)")
+                }
+            }
+            Row(state: nil, title: model.imapAccounts.isEmpty ? "No account set up" : "Another account") {
+                Button("Set Up…") { model.addAccount() }.accessibilityLabel("Set up IMAP account")
+            }
+        }
+        .disabled(model.busy)
+    }
+
     private var permissionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Permissions").font(.subheadline.bold())
@@ -110,7 +141,7 @@ struct ContentView: View {
             Row(state: nil, title: "Automation", detail: "Read mail, create drafts") {
                 Button("Open") { model.openAutomationSettings() }.accessibilityLabel("Open Automation settings")
             }
-            Row(state: nil, title: "Accessibility", detail: "Reply and edit drafts") {
+            Row(state: nil, title: "Accessibility", detail: "Reply and edit drafts without IMAP") {
                 Button("Open") { model.openAccessibilitySettings() }.accessibilityLabel("Open Accessibility settings")
             }
         }

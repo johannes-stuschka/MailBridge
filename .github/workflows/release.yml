@@ -10,7 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  # IMAP and SMTP against a real mail server (Dovecot)
+  imap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y dovecot-imapd && sudo systemctl disable --now dovecot.socket dovecot.service || true
+      - run: sudo "$(which node)" --test --test-force-exit tests/*.test.js
+
   build:
+    needs: imap
     runs-on: macos-latest
     permissions:
       contents: write
@@ -26,7 +35,7 @@ jobs:
           fi
 
       - name: Test
-        run: node --check server/index.js && MenuBarApp/test.sh
+        run: node --test tests/mime.test.js && MenuBarApp/test.sh
 
       - name: Build
         run: |

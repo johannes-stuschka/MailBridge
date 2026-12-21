@@ -16,6 +16,17 @@ struct InstalledExtension {
     let folder: URL
 }
 
+/// Eingaben beim Einrichten eines IMAP-Kontos. Liegt im Modell, damit nichts verloren geht, wenn das Fenster zugeht,
+/// etwa um im Browser ein App-Passwort zu holen.
+struct AccountForm {
+    var candidates: [ImapAccount] = []
+    var account = ImapAccount()
+    var password = ""
+    var showsServers = false
+    /// Kennung des bearbeiteten Kontos, nil bei einem neuen
+    var original: String?
+}
+
 /// Zustand und Aktionen der Menüleisten-App.
 @MainActor
 final class SetupModel: ObservableObject {
@@ -31,6 +42,10 @@ final class SetupModel: ObservableObject {
     @Published private(set) var update: Updater.Release?
     /// Installierte weitere KI-Programme und ob MailBridge dort eingetragen ist
     @Published private(set) var otherClients: [(client: AIClient, configured: Bool)] = []
+
+    @Published private(set) var imapAccounts: [ImapAccount] = []
+    @Published var showsAccountForm = false
+    @Published var form = AccountForm()
 
     let bundledVersion: String
 
@@ -98,6 +113,7 @@ final class SetupModel: ObservableObject {
         otherClients = AIClient.all.filter { c in
             c.executable != nil || c.bundleIDs.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
         }.map { ($0, $0.isConfigured()) }
+        do { imapAccounts = try AccountStore.load() } catch { message = "The saved IMAP accounts could not be read: \(error.localizedDescription)" }
         claudeInstalled = Self.claudeAppURL() != nil
         installedExtension = Self.findInstalledExtension()
         legacyVersion = Self.findInstalledExtension(Paths.legacyExtensionName)?.version
@@ -263,6 +279,106 @@ final class SetupModel: ObservableObject {
         }
         if accounts.isEmpty { return Check(state: .warning, text: "Connected, but no accounts set up") }
         return Check(state: .ok, text: accounts.count == 1 ? "1 account connected" : "\(accounts.count) accounts connected")
+    }
+
+    // MARK: - IMAP-Konten
+
+    /// Öffnet das Formular, vorausgefüllt mit den Konten aus Mail. Ohne Zugriff auf Mail bleibt es leer.
+    func addAccount() {
+        busy = true
+        message = nil
+        Task.detached {
+            let found = Self.accountsInMail()
+            await MainActor.run {
+                self.busy = false
+                let known = Set(self.imapAccounts.map(\.id))
+                let candidates = found.filter { !known.contains($0.id) }
+                self.form = AccountForm(candidates: candidates, account: candidates.first ?? ImapAccount())
+                self.showsAccountForm = true
+            }
+        }
+    }
+
+    func editAccount(_ account: ImapAccount) {
+        message = nil
+        form = AccountForm(account: account, original: account.id)
+        showsAccountForm = true
+    }
+
+    func closeForm() {
+        form = AccountForm()
+        showsAccountForm = false
+        message = nil
+    }
+
+    /// Erst anmelden, dann speichern: Ein gespeichertes Konto funktioniert auch
+    func saveAccount() {
+        var account = form.account
+        // Bei einem selbst eingetippten Konto fehlen noch Benutzername und Ports
+        if account.imap.username.isEmpty || account.isICloud && account.imap.host.isEmpty { account = account.completed() }
+        if let problem = account.problem {
+            form.account = account
+            form.showsServers = true
+            message = problem
+            return
+        }
+        let typed = form.password.trimmingCharacters(in: .whitespacesAndNewlines), original = form.original
+        if typed.isEmpty && original == nil { message = "Enter the password."; return }
+        if original != account.id, imapAccounts.contains(where: { $0.id == account.id }) { message = "This account is already set up."; return }
+        busy = true
+        message = "Signing in…"
+        Task.detached { [account] in
+            let result = Result {
+                guard let password = typed.isEmpty ? Keychain.read(email: account.email) : typed else {
+                    throw SetupError("Enter the password again.")
+                }
+                try LoginTest.run(account, password: password)
+                if !typed.isEmpty { try Keychain.save(password, email: account.email) }
+                var all = try AccountStore.load()
+                if let i = all.firstIndex(where: { $0.id == original ?? account.id }) { all[i] = account } else { all.append(account) }
+                try AccountStore.save(all)
+            }
+            await MainActor.run {
+                self.busy = false
+                switch result {
+                case .success:
+                    self.closeForm()
+                    self.message = "\(account.name) is set up. Your AI app uses it right away."
+                    self.refresh()
+                case .failure(let error):
+                    self.form.showsServers = true
+                    self.message = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func removeAccount(_ account: ImapAccount) {
+        do {
+            try AccountStore.save(try AccountStore.load().filter { $0.id != account.id })
+            message = "\(account.name) was removed from MailBridge. The account in Mail stays as it is."
+            Task.detached { Keychain.delete(email: account.email) }
+        } catch {
+            message = "Could not remove the account: \(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    /// Das erste Konto ist der Absender, wenn keiner angegeben ist
+    func makeDefault(_ account: ImapAccount) {
+        do {
+            try AccountStore.save([account] + AccountStore.load().filter { $0.id != account.id })
+        } catch {
+            message = "Could not save: \(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    nonisolated static func accountsInMail() -> [ImapAccount] {
+        struct Answer: Decodable { let data: [ImapAccount]? }
+        guard let script = Paths.bundledScript else { return [] }
+        let r = Shell.run("/usr/bin/osascript", ["-l", "JavaScript", script.path, #"{"action":"account_settings","args":{}}"#], timeout: 60)
+        return ((try? JSONDecoder().decode(Answer.self, from: Data(r.stdout.utf8)))?.data ?? []).map { $0.completed() }
     }
 
     // MARK: - Systemeinstellungen, Anmeldung

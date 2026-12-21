@@ -1,0 +1,81 @@
+import SwiftUI
+
+/// Formular für ein IMAP-Konto. Meist genügt das Passwort, den Rest liefert Mail.
+struct AccountFormView: View {
+    @EnvironmentObject var model: SetupModel
+
+    private var account: Binding<ImapAccount> { $model.form.account }
+    private var isNew: Bool { model.form.original == nil }
+    private var isOther: Bool { isNew && !model.form.candidates.contains { $0.id == model.form.account.id } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(isNew ? "Set up IMAP account" : model.form.account.name).font(.subheadline.bold())
+            if isNew, !model.form.candidates.isEmpty {
+                Picker("Account", selection: Binding(
+                    get: { isOther ? "" : model.form.account.id },
+                    set: { id in model.form.account = model.form.candidates.first { $0.id == id } ?? ImapAccount() }
+                )) {
+                    ForEach(model.form.candidates) { Text($0.name).tag($0.id) }
+                    Divider()
+                    Text("Other…").tag("")
+                }
+            }
+            if isOther { field("Email", text: account.email) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.form.account.isICloud ? "App-specific password" : "Password").font(.caption).foregroundStyle(.secondary)
+                SecureField("Password", text: $model.form.password, prompt: Text(isNew ? "" : "Unchanged")).labelsHidden()
+                if model.form.account.isICloud {
+                    Text("iCloud needs its own password for MailBridge. Create it under Sign-In and Security > App-Specific Passwords.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Link("Open account.apple.com", destination: Paths.appPasswordPage).font(.caption)
+                } else {
+                    Text("The password of this mailbox from your mail provider.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            field("Your name", text: account.sender)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Signature").font(.caption).foregroundStyle(.secondary)
+                TextEditor(text: Binding(get: { model.form.account.signature ?? "" }, set: { model.form.account.signature = $0 }))
+                    .font(.callout)
+                    .frame(height: 54)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.3)))
+                    .accessibilityLabel("Signature")
+            }
+            DisclosureGroup("Server settings", isExpanded: $model.form.showsServers) {
+                VStack(alignment: .leading, spacing: 8) {
+                    server("IMAP server", account.imap)
+                    server("SMTP server (only for sending)", account.smtp)
+                }
+                .padding(.top, 6)
+            }
+            .font(.callout)
+            HStack {
+                Spacer()
+                Button("Cancel") { model.closeForm() }.keyboardShortcut(.cancelAction)
+                Button("Sign In and Save") { model.saveAccount() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .disabled(model.busy)
+    }
+
+    private func field(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            TextField(label, text: text, prompt: Text("")).labelsHidden()
+        }
+    }
+
+    private func server(_ label: String, _ value: Binding<MailServer>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                TextField(label, text: value.host, prompt: Text("Server")).labelsHidden()
+                TextField("\(label) port", value: value.port, format: .number.grouping(.never), prompt: Text("Port")).labelsHidden().frame(width: 58)
+            }
+            TextField("\(label) user name", text: value.username, prompt: Text("User name")).labelsHidden()
+        }
+    }
+}

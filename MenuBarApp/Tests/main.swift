@@ -37,6 +37,38 @@ precondition(mode == 0o600)
 try toml.remove()
 precondition(!toml.isConfigured() && text(toml.config).trimmingCharacters(in: .newlines) == before.trimmingCharacters(in: .newlines))
 
+// IMAP-Konten: Vorgaben, Datei, Schlüsselbund, Anmeldetest
+let icloud = ImapAccount(email: "a.b@icloud.com", name: "iCloud").completed()
+precondition(icloud.imap == MailServer(host: "imap.mail.me.com", port: 993, username: "a.b") && icloud.smtp.username == "a.b@icloud.com" && icloud.problem == nil)
+var hosted = ImapAccount(email: " x@example.com", smtp: MailServer(host: "mail.example.com", port: 25)).completed()
+precondition(hosted.problem == "Enter the IMAP server." && hosted.smtp.port == 587 && hosted.imap.username == "x@example.com")
+hosted.imap.host = "mail.example.com"
+precondition(hosted.problem == nil)
+
+let store = dir.appendingPathComponent("konten/accounts.json")
+let missing = try AccountStore.load(store)
+precondition(missing.isEmpty)
+try AccountStore.save([icloud, hosted], to: store)
+let stored = try AccountStore.load(store)
+precondition(stored == [icloud, hosted] && !text(store).contains("password"))
+let storeMode = try FileManager.default.attributesOfItem(atPath: store.path)[.posixPermissions] as? Int
+precondition(storeMode == 0o600)
+
+let secret = #"pä"s\s $wört'"#, testService = "de.stuschka.mailbridge.test"
+try Keychain.save("alt", email: "X@example.com", service: testService)
+try Keychain.save(secret, email: "x@example.com", service: testService)
+precondition(Keychain.read(email: "x@example.com", service: testService) == secret)
+Keychain.delete(email: "x@example.com", service: testService)
+precondition(Keychain.read(email: "x@example.com", service: testService) == nil)
+
+precondition(LoginTest.config(hosted.smtp, scheme: "smtp", password: secret).contains(#"user = "x@example.com:pä\"s\\s $wört'""#))
+do {
+    try LoginTest.run(ImapAccount(imap: MailServer(host: "127.0.0.1", port: 1, username: "x")), password: "p")
+    preconditionFailure("muss scheitern")
+} catch { precondition(error.localizedDescription == "IMAP: no connection to 127.0.0.1 on port 1.", error.localizedDescription) }
+let curl = Shell.run("/usr/bin/curl", ["--version"]).stdout
+precondition(curl.contains("imaps") && curl.contains("smtps"))
+
 try FileManager.default.removeItem(at: dir)
 print("ok")
 
