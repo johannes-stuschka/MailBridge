@@ -90,7 +90,7 @@ function smtp(dir) {
   const state = { behavior: 'ok', mails: [], logins: [] };
   const secure = () => ({ key: fs.readFileSync(dir + '/key.pem'), cert: fs.readFileSync(dir + '/cert.pem') });
   const talk = (s, encrypted) => {
-    let buf = '', data = null, mail = { to: [] };
+    let buf = '', prefix = '', data = null, mail = { to: [] };
     const say = l => s.write(l + '\r\n');
     const onData = d => {
       buf += d.toString('latin1');
@@ -108,8 +108,10 @@ function smtp(dir) {
         }
         const eol = buf.indexOf('\r\n');
         if (eol < 0) return;
-        const line = buf.slice(0, eol);
+        const line = prefix + buf.slice(0, eol);
+        prefix = '';
         buf = buf.slice(eol + 2);
+        if (line === 'AUTH PLAIN') { say('334 '); prefix = 'AUTH PLAIN '; continue; }
         if (/^EHLO/.test(line)) s.write(encrypted ? '250-test\r\n250-SIZE 1000000\r\n250 AUTH PLAIN LOGIN\r\n' : '250-test\r\n250 STARTTLS\r\n');
         else if (line === 'STARTTLS') {
           say('220 go');
@@ -125,7 +127,7 @@ function smtp(dir) {
         } else if (/^MAIL FROM/.test(line)) { mail = { from: line, to: [] }; say('250 ok'); } else if (/^RCPT TO/.test(line)) {
           if (state.behavior === 'reject' && mail.to.length) say('550 no such user');
           else { mail.to.push(line.slice(9, -1)); say('250 ok'); }
-        } else if (line === 'DATA') { data = ''; say('354 go ahead'); } else if (line === 'QUIT') { say('221 bye'); s.end(); } else say('500 unknown');
+        } else if (line === 'DATA') { data = ''; say('354 go ahead'); } else if (line === 'QUIT') { say('221 bye'); s.end(); } else say(line === 'NOOP' ? '250 ok' : '500 unknown');
       }
     };
     s.on('data', onData);

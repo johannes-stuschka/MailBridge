@@ -14,6 +14,10 @@ enum Paths {
     static let serverCopy = appSupport.appendingPathComponent("MailBridge", isDirectory: true)
     static var serverCopyEntry: URL { serverCopy.appendingPathComponent("server/index.js") }
 
+    /// IMAP-Konten. Nicht im Ordner der Serverkopie, der wird bei jedem Update ersetzt.
+    static let accountsFile = appSupport.appendingPathComponent("de.stuschka.mailbridge/accounts.json")
+    static let appPasswordPage = URL(string: "https://account.apple.com/account/manage")!
+
     /// Im App-Bundle mitgelieferter Server (manifest.json, server/, LICENSE, README.md)
     static var bundledMCP: URL? { Bundle.main.resourceURL?.appendingPathComponent("mcp", isDirectory: true) }
     static var bundledScript: URL? { bundledMCP?.appendingPathComponent("server/mail.jxa.js") }
