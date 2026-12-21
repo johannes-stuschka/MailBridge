@@ -1,6 +1,6 @@
 'use strict';
 
-// Text aufraeumen. Dieselben Regeln stehen in mail.jxa.js, weil osascript keine Module laden kann.
+// Text aufraeumen. mail.jxa.js hat eigene Fassungen davon, weil osascript keine Module laden kann.
 
 // Unsichtbare/Steuerzeichen, mit denen sich Text verstecken oder umdrehen laesst, dazu Unicode-Tags ("ASCII smuggling")
 const INVIS = /[\u00AD\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]|[\u{E0000}-\u{E01EF}]/gu;
