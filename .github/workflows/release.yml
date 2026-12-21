@@ -12,7 +12,7 @@ permissions:
 jobs:
   # IMAP and SMTP against a real mail server (Dovecot)
   imap:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Dovecot 2.3; 2.4 needs a different config format
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y dovecot-imapd && sudo systemctl disable --now dovecot.socket dovecot.service || true

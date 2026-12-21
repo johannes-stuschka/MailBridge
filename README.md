@@ -118,7 +118,7 @@ cd MenuBarApp
 ./test.sh             # config changes, IMAP setup and update flow
 cd ..
 node --test tests/mime.test.js        # reading and writing mails
-sudo node --test tests/imap.test.js   # against a local Dovecot, Linux only
+sudo node --test tests/imap.test.js   # against a local Dovecot 2.3, Linux only
 ```
 
 The Xcode Command Line Tools are enough. The app needs macOS 13 or later.
