@@ -12,13 +12,17 @@ struct AccountFormView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(isNew ? "Set up IMAP account" : model.form.account.name).font(.subheadline.bold())
             if isNew, !model.form.candidates.isEmpty {
-                Picker("Account", selection: Binding(
-                    get: { isOther ? "" : model.form.account.id },
-                    set: { id in model.form.account = model.form.candidates.first { $0.id == id } ?? ImapAccount() }
-                )) {
-                    ForEach(model.form.candidates) { Text($0.name).tag($0.id) }
-                    Divider()
-                    Text("Other…").tag("")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Account").font(.caption).foregroundStyle(.secondary)
+                    Picker("Account", selection: Binding(
+                        get: { isOther ? "" : model.form.account.id },
+                        set: { id in model.form.account = model.form.candidates.first { $0.id == id } ?? ImapAccount() }
+                    )) {
+                        ForEach(model.form.candidates) { Text($0.name).tag($0.id) }
+                        Divider()
+                        Text("Other…").tag("")
+                    }
+                    .labelsHidden()
                 }
             }
             if isOther { field("Email", text: account.email) }
@@ -44,11 +48,13 @@ struct AccountFormView: View {
                     .accessibilityLabel("Signature")
             }
             DisclosureGroup("Server settings", isExpanded: $model.form.showsServers) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     server("IMAP server", account.imap)
                     server("SMTP server (only for sending)", account.smtp)
                 }
+                // Die DisclosureGroup schneidet am Rand ab, die Feldrahmen brauchen etwas Luft
                 .padding(.top, 6)
+                .padding([.horizontal, .bottom], 3)
             }
             .font(.callout)
             HStack {
@@ -69,13 +75,20 @@ struct AccountFormView: View {
     }
 
     private func server(_ label: String, _ value: Binding<MailServer>) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        // Port als Text: ein noch leerer Port soll nicht als 0 erscheinen
+        let port = Binding(
+            get: { value.wrappedValue.port == 0 ? "" : String(value.wrappedValue.port) },
+            set: { value.wrappedValue.port = Int($0.filter(\.isNumber).prefix(5)) ?? 0 }
+        )
+        return VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 6) {
-                TextField(label, text: value.host, prompt: Text("Server")).labelsHidden()
-                TextField("\(label) port", value: value.port, format: .number.grouping(.never), prompt: Text("Port")).labelsHidden().frame(width: 58)
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    TextField(label, text: value.host, prompt: Text("Server")).labelsHidden()
+                    TextField("\(label) port", text: port, prompt: Text("Port")).labelsHidden().frame(width: 58)
+                }
+                TextField("\(label) user name", text: value.username, prompt: Text("User name")).labelsHidden()
             }
-            TextField("\(label) user name", text: value.username, prompt: Text("User name")).labelsHidden()
         }
     }
 }

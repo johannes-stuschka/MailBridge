@@ -84,8 +84,10 @@ function attr(token, name) {
 
 // Stapel offener Tags; false bei einem schliessenden Tag ohne offenes und bei unsinnig tiefer Verschachtelung
 function track(stack, t) {
+  const count = stack.count = stack.count || new Map(); // offene Tags je Name: spart die Suche bei Tags, die nie geoeffnet wurden
   if (t.type === 'open') {
     if (stack.length >= 500) return false;
+    count.set(t.name, (count.get(t.name) || 0) + 1);
     const parent = stack[stack.length - 1] || { quotes: 0 };
     t.quotes = parent.quotes + (t.name === 'blockquote' ? 1 : 0);
     // Versteckter Text ist fuer den Nutzer unsichtbar und soll auch das Modell nicht erreichen
@@ -94,10 +96,12 @@ function track(stack, t) {
     stack.push(t);
     return true;
   }
-  for (let i = stack.length - 1; i >= 0; i--) {
-    if (stack[i].name === t.name) { stack.length = i; return true; }
+  if (!count.get(t.name)) return false;
+  for (let last; (last = stack.pop());) {
+    count.set(last.name, count.get(last.name) - 1);
+    if (last.name === t.name) break;
   }
-  return false;
+  return true;
 }
 
 // Zeilen des sichtbaren Texts: { text, start (Stelle im HTML), quote (Zitattiefe) }
