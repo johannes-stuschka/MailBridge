@@ -40,6 +40,8 @@ final class SetupModel: ObservableObject {
     /// Version der alten Erweiterung (vor der Umbenennung), falls sie noch installiert ist
     @Published private(set) var legacyVersion: String?
     @Published private(set) var update: Updater.Release?
+    /// Meldung zu Prüfung und Update. Steht oben beim Knopf, alles andere (message) unten im Fenster.
+    @Published private(set) var updateNote: String?
     /// Installierte weitere KI-Programme und ob MailBridge dort eingetragen ist
     @Published private(set) var otherClients: [(client: AIClient, configured: Bool)] = []
 
@@ -70,13 +72,13 @@ final class SetupModel: ObservableObject {
 
     func checkForUpdates() {
         busy = true
-        message = nil
+        updateNote = "Checking for updates…"
         Task {
             do {
                 update = try await Updater.check(current: bundledVersion)
-                if update == nil { message = "MailBridge \(bundledVersion) is up to date." }
+                updateNote = update == nil ? "Version \(bundledVersion) is up to date" : nil
             } catch {
-                message = "Could not check for updates: \(error.localizedDescription)"
+                updateNote = "Could not check for updates: \(error.localizedDescription)"
             }
             busy = false
         }
@@ -85,7 +87,7 @@ final class SetupModel: ObservableObject {
     func installUpdate() {
         guard let update else { return }
         busy = true
-        message = "Downloading MailBridge \(update.version)…"
+        updateNote = "Downloading version \(update.version)…"
         let app = Bundle.main.bundleURL
         Task {
             do {
@@ -94,12 +96,17 @@ final class SetupModel: ObservableObject {
                 NSApplication.shared.terminate(nil)
             } catch {
                 busy = false
-                message = "Update failed: \(error.localizedDescription)"
+                updateNote = "Update failed: \(error.localizedDescription)"
             }
         }
     }
 
     // MARK: - Anzeige
+
+    func clearMessages() {
+        message = nil
+        updateNote = nil
+    }
 
     var isReady: Bool { extensionCurrent || otherClients.contains { $0.configured } }
 

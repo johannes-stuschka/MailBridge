@@ -5,15 +5,8 @@ struct ContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header
-            if let update = model.update {
-                Row(state: nil, title: "Version \(update.version) available") {
-                    Button("Update") { model.installUpdate() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.busy)
-                        .accessibilityLabel("Update MailBridge")
-                }
-            }
+            HeaderView(version: model.bundledVersion, available: model.update?.version, note: model.updateNote, busy: model.busy,
+                       check: model.checkForUpdates, install: model.installUpdate)
             Divider()
             if model.showsAccountForm {
                 AccountFormView()
@@ -43,22 +36,7 @@ struct ContentView: View {
         // Deckend: Durch das Glasmaterial der Menüleiste wird die Schrift je nach Fenster dahinter unlesbar
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { model.refresh() }
-        .onDisappear { if !model.busy { model.message = nil } }
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
-            Text("MailBridge").font(.headline)
-            Text(model.bundledVersion).font(.caption).foregroundStyle(Color.hint)
-            Spacer()
-            if model.busy { ProgressView().controlSize(.small) }
-            if model.update == nil {
-                Button("Check for Updates") { model.checkForUpdates() }
-                    .controlSize(.small)
-                    .disabled(model.busy)
-            }
-        }
+        .onDisappear { if !model.busy { model.clearMessages() } }
     }
 
     private var appsSection: some View {
