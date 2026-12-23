@@ -24,6 +24,7 @@ jobs:
     needs: imap
     if: github.ref_type == 'tag' || github.event.label.name == 'mac-build'
     runs-on: macos-26-intel # same Xcode as macos-latest, but Apple silicon runners are often not available
+    timeout-minutes: 15 # normally 2 to 5; without a limit a frozen machine blocks the release for hours
     permissions:
       contents: write
     steps:
