@@ -39,8 +39,11 @@ struct HeaderView: View {
                 statusLine.frame(maxWidth: .infinity, alignment: .leading).frame(height: 16)
             }
         }
+        // An einer Linie ohne Höhe aufgehängt: so liegt die Karte unter der Kopfzeile und verschiebt nichts
         .overlay(alignment: .bottom) {
-            if showsDetails { details.alignmentGuide(.bottom) { $0[.top] - 6 } }
+            Color.clear.frame(height: 0).overlay(alignment: .top) {
+                if showsDetails { details.padding(.top, 6) }
+            }
         }
         .zIndex(1)
         .onChange(of: status) { _ in showsDetails = false }
