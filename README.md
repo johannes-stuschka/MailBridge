@@ -6,6 +6,19 @@ MailBridge connects AI apps on your Mac to your mail. It can read mail, create a
 
 The server runs locally and has no third-party dependencies. It talks to your mail server directly (IMAP and SMTP), so it opens no windows, never touches keyboard or clipboard, and needs no macOS permissions. Drafts show up in Mail, on your iPhone and in every other mail app that uses the account.
 
+## Install
+
+1. Download [MailBridge.dmg](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.dmg), open it and drag MailBridge to Applications.
+2. Open MailBridge from your Applications folder. MailBridge is not notarized by Apple, so macOS blocks the first launch. Open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once. Only do it if you downloaded the file from this GitHub page.
+3. Click the MailBridge icon in the menu bar, then **Set Up…** under Mail accounts. For iCloud you need an [app-specific password](#get-your-app-specific-password-icloud), the next section shows how to get it.
+4. Add MailBridge to your AI app in the same window.
+
+Every app except Claude Desktop also needs [Node.js](https://nodejs.org).
+
+**Coming from "Apple Mail MCP" or MailBridge 1.2?** The extension has a new internal ID, so Claude installs it next to the old one. Remove the old extension in Claude under Settings > Extensions.
+
+**Coming from MailBridge 1.x?** Version 2 no longer works through the Mail app. Set up every account you want to use once with its password, see [Set up a mail account](#set-up-a-mail-account). Accounts that only allow sign-in through a browser, such as Microsoft 365, no longer work; stay on 1.3.2 for those. You can turn off Automation and Accessibility for your AI app if nothing else needs them.
+
 ## Get your app-specific password (iCloud)
 
 MailBridge cannot sign in to iCloud Mail with your normal Apple Account password. Apple requires a separate password for it, called an **app-specific password**. It is free, takes about two minutes, and you only do it once.
@@ -17,7 +30,7 @@ MailBridge cannot sign in to iCloud Mail with your normal Apple Account password
 3. Select **Generate an app-specific password** and follow the steps on the screen. If Apple asks for a name, type `MailBridge`. The name is only a label for you.
 4. Apple shows the new password. It looks like `xxxx-xxxx-xxxx-xxxx`. Copy it and leave the page open until MailBridge has accepted it, because you cannot look it up again later.
 
-**Enter it in MailBridge** (not installed yet? See [Install](#install))
+**Enter it in MailBridge**
 
 5. Click the MailBridge icon in the menu bar, then **Set Up…** under Mail accounts.
 6. Choose your iCloud account and paste the password into the **App-specific password** field, including the hyphens.
@@ -44,25 +57,12 @@ Apple's own guide: [Sign in to apps with your Apple Account using app-specific p
 | Fastmail | An app password ([guide](https://www.fastmail.com/help/articles/360058752854/)). Not available on the Basic plan. |
 | Outlook.com, Microsoft 365 | Not supported. Microsoft only allows sign-in through a browser. |
 
-## Install
-
-1. Download [MailBridge.dmg](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.dmg), open it and drag MailBridge to Applications.
-2. Open MailBridge from your Applications folder. MailBridge is not notarized by Apple, so macOS blocks the first launch. Open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once. Only do it if you downloaded the file from this GitHub page.
-3. Click the MailBridge icon in the menu bar, then **Set Up…** under Mail accounts.
-4. Add MailBridge to your AI app in the same window.
-
-Every app except Claude Desktop also needs [Node.js](https://nodejs.org).
-
-**Coming from "Apple Mail MCP" or MailBridge 1.2?** The extension has a new internal ID, so Claude installs it next to the old one. Remove the old extension in Claude under Settings > Extensions.
-
-**Coming from MailBridge 1.x?** Version 2 no longer works through the Mail app. Set up every account you want to use once with its password, see below. Accounts that only allow sign-in through a browser, such as Microsoft 365, no longer work; stay on 1.3.2 for those. You can turn off Automation and Accessibility for your AI app if nothing else needs them.
-
-### Set up a mail account
+## Set up a mail account
 
 Pick an account from Mail, and MailBridge fills in the server settings (macOS asks once whether MailBridge may control Mail for this). Or choose Other… and enter them yourself. Then enter the password:
 
 - **iCloud:** an app-specific password, see [Get your app-specific password](#get-your-app-specific-password-icloud).
-- **Other mail providers:** usually the password of the mailbox, some need an app password too (see the table there). If the server settings are missing or wrong, open Server settings and enter the ones from your provider.
+- **Other mail providers:** usually the password of the mailbox, some need an app password too, see the table in the same section. If the server settings are missing or wrong, open Server settings and enter the ones from your provider.
 
 MailBridge signs in once to check the data before it saves the account. Your AI app uses the account right away, without a restart. The first account is the sender of new drafts unless you ask for another one. You can change it under Options.
 
@@ -70,7 +70,7 @@ MailBridge signs in once to check the data before it saves the account. Your AI 
 - Mail does not share your signature with other apps, so enter it in the form as plain text if you want one.
 - Accounts that only allow sign-in through a browser (OAuth), such as Microsoft 365, are not supported.
 
-### Updates
+## Updates
 
 The app asks GitHub for a new version at launch and once a day, and installs it when you click Update. You can also click Check for Updates at the top of the window. Afterwards, click Update next to Claude Desktop as well. All other apps get the new server automatically after a restart.
 
