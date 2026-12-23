@@ -8,8 +8,8 @@ The server runs locally and has no third-party dependencies. It talks to your ma
 
 ## Install
 
-1. Download [MailBridge.zip](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.zip), unzip it and move `MailBridge.app` to your Applications folder.
-2. Open the app. MailBridge is not notarized by Apple, so macOS blocks the first launch. Open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once. Only do it if you downloaded the file from this GitHub page.
+1. Download [MailBridge.dmg](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.dmg), open it and drag MailBridge to Applications.
+2. Open MailBridge from your Applications folder. MailBridge is not notarized by Apple, so macOS blocks the first launch. Open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once. Only do it if you downloaded the file from this GitHub page.
 3. Click the MailBridge icon in the menu bar, then **Set Up…** under Mail accounts.
 4. Add MailBridge to your AI app in the same window.
 
@@ -88,6 +88,7 @@ Remaining risks:
 cd MenuBarApp
 ./build.sh            # -> build/MailBridge.app
 ./build.sh --install  # also copy to /Applications and start
+./make-dmg.sh         # build/MailBridge.app -> build/MailBridge.dmg (macOS 14, Python 3.11)
 ./test.sh             # config changes, IMAP setup and update flow
 cd ..
 node --test tests/mime.test.js        # reading and writing mails
@@ -102,13 +103,14 @@ The Xcode Command Line Tools are enough. The app needs macOS 13 or later.
 - `server/imap-mail.js`: the tools, built on `imap.js`, `smtp.js`, `mime.js`, `html.js` and `accounts.js`
 - `server/confirm.js`, `server/confirm.jxa.js`: preview, dialog and Touch ID before sending
 - `MenuBarApp/`: menu bar app (SwiftUI)
+- `MenuBarApp/dmg-settings.py`: window of the disk image. The background comes from `dmg-background.svg`, also through `make-icons.swift`
 
 ### Release a new version
 
 1. Raise the version in `manifest.json` and `server/index.js` and merge to `main`.
 2. Push a matching tag, e.g. `git tag v1.3.0 && git push origin v1.3.0`.
 
-The GitHub Action (`.github/workflows/release.yml`) then builds app and extension and publishes them as a release. It stops if tag and version do not match. On pull requests it runs the server tests. Add the label `mac-build` to also build and test the Mac app, and do this once before you merge.
+The GitHub Action (`.github/workflows/release.yml`) then builds app, disk image and extension and publishes them as a release. New users get `MailBridge.dmg`; the built-in updater needs `MailBridge.zip`, so keep both. It stops if tag and version do not match. On pull requests it runs the server tests. Add the label `mac-build` to also build and test the Mac app, and do this once before you merge.
 
 ## License
 
