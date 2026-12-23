@@ -139,7 +139,7 @@ function track(stack, t) {
 }
 
 // Zeilen des sichtbaren Texts: { text, start (Stelle im HTML), quote (Zitattiefe) }
-function textLines(html, from = 0, to = html.length) {
+function textLines(html, from = 0, to = html.length, tokens = tokenize(html)) {
   const out = [];
   const stack = [];
   let cur = null, fresh = true;
@@ -150,7 +150,7 @@ function textLines(html, from = 0, to = html.length) {
   };
   const top = () => stack[stack.length - 1] || {};
   const depth = () => top().quotes || 0;
-  for (const t of tokenize(html)) {
+  for (const t of tokens) {
     if (t.start < from || t.start >= to) continue;
     if (t.type === 'open' || t.type === 'close') {
       if (BLOCK.has(t.name)) flush(false);
@@ -186,13 +186,16 @@ function textLines(html, from = 0, to = html.length) {
   return out;
 }
 
-function htmlToText(html, from, to) {
+// Mehr Zitatzeichen je Zeile gibt es nicht: aus 16 Zeichen HTML wuerden sonst bis zu 500 Zeichen Text
+const MAX_QUOTES = 20;
+
+function htmlToText(html, from, to, tokens) {
   const out = [];
   let below = 0; // Zitattiefe der naechsten Zeile: leere Zeilen am Ende eines Zitats fallen weg
-  for (const l of textLines(html, from, to).reverse()) {
+  for (const l of textLines(html, from, to, tokens).reverse()) {
     if (!l.text.trim() && l.quote > below) continue;
     below = l.quote;
-    out.push(trimRight((l.quote ? '>'.repeat(l.quote) + ' ' : '') + l.text.replace(/\u00A0/g, ' ')));
+    out.push(trimRight((l.quote ? '>'.repeat(Math.min(l.quote, MAX_QUOTES)) + ' ' : '') + l.text.replace(/\u00A0/g, ' ')));
   }
   return out.reverse().join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -243,19 +246,18 @@ function isSignatureTag(t) {
 }
 
 // Zerlegt einen Entwurf in eigenen Text | Signatur | Verlauf (Stellen im HTML, null = nicht gefunden)
-function splitDraft(html, signature) {
-  const tokens = tokenize(html);
+function splitDraft(html, signature, tokens = tokenize(html)) {
   const { start, end } = bodyRange(html, tokens);
   const inside = tokens.filter(t => t.start >= start && t.start < end);
   const min = list => list.filter(n => n !== null && n !== undefined).reduce((a, b) => (a === null || b < a ? b : a), null);
 
-  const textQuote = textLines(html, start, end).find(l => startsQuote(l.text));
+  const textQuote = textLines(html, start, end, tokens).find(l => startsQuote(l.text));
   const quote = min([(inside.find(isQuoteTag) || {}).start, textQuote && textQuote.start]);
   const ownEnd = quote === null ? end : quote;
 
   let sig = min([(inside.find(t => t.start < ownEnd && isSignatureTag(t)) || {}).start]);
   if (sig === null) {
-    const own = textLines(html, start, ownEnd);
+    const own = textLines(html, start, ownEnd, tokens);
     const wanted = signature ? squash(signature) : '';
     const last = own.length - 2 * lines(signature || '').length - 5; // nur am Ende suchen
     const i = own.findIndex((l, n) => l.start !== null && (l.text.replace(/\u00A0/g, ' ').trim() === '--' ||
@@ -266,10 +268,11 @@ function splitDraft(html, signature) {
 }
 
 function editDraft(html, text, mode, signature) {
-  const p = splitDraft(html, signature);
+  const tokens = tokenize(html);
+  const p = splitDraft(html, signature, tokens);
   const own = textToHtml(String(text).replace(/\s+$/, ''));
   const gap = '<div><br></div>';
-  const previous = htmlToText(html, p.start, p.ownEnd);
+  const previous = htmlToText(html, p.start, p.ownEnd, tokens);
   const result = { previous, hasQuote: p.quote !== null, hasSignature: p.sig !== null };
   if (mode === 'prepend') {
     result.html = html.slice(0, p.start) + own + (previous || p.ownEnd < p.end ? gap : '') + html.slice(p.start);
@@ -278,7 +281,7 @@ function editDraft(html, text, mode, signature) {
   // Tags, die im eigenen Text aufgehen und erst dahinter schliessen, muessen bleiben, ebenso Formatvorlagen
   const stack = [];
   let styles = '';
-  for (const t of tokenize(html)) {
+  for (const t of tokens) {
     if (t.start < p.start || t.start >= p.ownEnd) continue;
     if (t.type === 'raw' && t.name === 'style') styles += html.slice(t.start, t.end);
     if (t.type === 'open' || t.type === 'close') track(stack, t);
