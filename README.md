@@ -6,6 +6,44 @@ MailBridge connects AI apps on your Mac to your mail. It can read mail, create a
 
 The server runs locally and has no third-party dependencies. It talks to your mail server directly (IMAP and SMTP), so it opens no windows, never touches keyboard or clipboard, and needs no macOS permissions. Drafts show up in Mail, on your iPhone and in every other mail app that uses the account.
 
+## Get your app-specific password (iCloud)
+
+MailBridge cannot sign in to iCloud Mail with your normal Apple Account password. Apple requires a separate password for it, called an **app-specific password**. It is free, takes about two minutes, and you only do it once.
+
+**Create it at Apple**
+
+1. Open **[account.apple.com](https://account.apple.com)** and sign in with your Apple Account: your normal email address and password, then the code Apple sends to your devices.
+2. In the **Sign-In and Security** section, select **App-Specific Passwords**.
+3. Select **Generate an app-specific password** and follow the steps on the screen. If Apple asks for a name, type `MailBridge`. The name is only a label for you.
+4. Apple shows the new password. It looks like `xxxx-xxxx-xxxx-xxxx`. Copy it and leave the page open until MailBridge has accepted it, because you cannot look it up again later.
+
+**Enter it in MailBridge** (not installed yet? See [Install](#install))
+
+5. Click the MailBridge icon in the menu bar, then **Set Up…** under Mail accounts.
+6. Choose your iCloud account and paste the password into the **App-specific password** field, including the hyphens.
+7. Click **Sign In and Save**. When MailBridge says that the account is set up, you are done. The password is stored in the macOS keychain, so you do not have to write it down.
+
+**If something does not work**
+
+- **You cannot find App-Specific Passwords:** your Apple Account needs two-factor authentication. On your iPhone open Settings, on your Mac open System Settings, then click your name > **Sign-In & Security** and turn on **Two-factor authentication**.
+- **"User name or password was rejected":** you probably entered your normal Apple password, or a character is missing. Copy the app-specific password again, or create a new one. Also check that the address is your main iCloud Mail address and not an alias.
+- **You closed the page too early or lost the password:** create a new one and remove the old one in the same list.
+- **It worked before and suddenly stopped:** changing or resetting your Apple Account password cancels all app-specific passwords. Create a new one, then in MailBridge click **Options** > **Edit…** next to the account and enter it there.
+- **You want to take access away again:** remove the password under App-Specific Passwords. MailBridge can no longer sign in from then on.
+
+Apple's own guide: [Sign in to apps with your Apple Account using app-specific passwords](https://support.apple.com/en-us/102654).
+
+**Not on iCloud?**
+
+| Provider | Password for MailBridge |
+|---|---|
+| Your own domain at a web host | The normal password of the mailbox |
+| Gmail | An app password from [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Needs 2-Step Verification. |
+| Yahoo | An app password: Account Security > **Create app password** ([guide](https://help.yahoo.com/kb/sln15241.html)) |
+| GMX, WEB.DE | Turn on POP3/IMAP access in the mail settings first, then create an app password (guides in German: [GMX](https://hilfe.gmx.net/sicherheit/2fa/anwendungsspezifisches-passwort.html), [WEB.DE](https://hilfe.web.de/account/logindaten/app-passwort.html)) |
+| Fastmail | An app password ([guide](https://www.fastmail.com/help/articles/360058752854/)). Not available on the Basic plan. |
+| Outlook.com, Microsoft 365 | Not supported. Microsoft only allows sign-in through a browser. |
+
 ## Install
 
 1. Download [MailBridge.dmg](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.dmg), open it and drag MailBridge to Applications.
@@ -23,14 +61,14 @@ Every app except Claude Desktop also needs [Node.js](https://nodejs.org).
 
 Pick an account from Mail, and MailBridge fills in the server settings (macOS asks once whether MailBridge may control Mail for this). Or choose Other… and enter them yourself. Then enter the password:
 
-- **iCloud:** create an app-specific password at [account.apple.com](https://account.apple.com) under Sign-In and Security.
-- **Other mail providers:** the password of the mailbox. If the server settings are missing or wrong, open Server settings and enter the ones from your provider.
+- **iCloud:** an app-specific password, see [Get your app-specific password](#get-your-app-specific-password-icloud).
+- **Other mail providers:** usually the password of the mailbox, some need an app password too (see the table there). If the server settings are missing or wrong, open Server settings and enter the ones from your provider.
 
 MailBridge signs in once to check the data before it saves the account. Your AI app uses the account right away, without a restart. The first account is the sender of new drafts unless you ask for another one. You can change it under Options.
 
 - The connection is always encrypted. Ports 993 and 465 use TLS, all other ports STARTTLS. There is no unencrypted mode.
 - Mail does not share your signature with other apps, so enter it in the form as plain text if you want one.
-- Accounts that only allow sign-in through a browser (OAuth), such as Microsoft 365, are not supported. Gmail needs an app password.
+- Accounts that only allow sign-in through a browser (OAuth), such as Microsoft 365, are not supported.
 
 ### Updates
 
