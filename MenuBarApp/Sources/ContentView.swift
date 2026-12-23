@@ -7,62 +7,95 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             HeaderView(version: model.bundledVersion, available: model.update?.version, note: model.updateNote, busy: model.busy,
                        check: model.checkForUpdates, install: model.installUpdate)
-            Divider()
             if model.showsAccountForm {
-                AccountFormView()
+                AccountFormView().card()
             } else {
+                accountsSection
                 appsSection
-                Divider()
-                mailSection
-                Divider()
-                imapSection
-                Divider()
-                permissionSection
             }
             if let msg = model.message {
                 Text(msg)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+                    .card()
             }
-            Divider()
             footer
         }
         .padding(14)
         .frame(width: 320)
         .background(MenuBarPin())
-        // Deckend: Durch das Glasmaterial der Menüleiste wird die Schrift je nach Fenster dahinter unlesbar
-        .background(Color(nsColor: .windowBackgroundColor))
+        // Das Glas liefert das System (Fenster der MenuBarExtra). Die halbdeckende Schicht hält die Schrift lesbar,
+        // auch wenn dahinter ein helles oder unruhiges Fenster liegt.
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
         .onAppear { model.refresh() }
         .onDisappear { if !model.busy { model.clearMessages() } }
     }
 
-    private var appsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Apps").font(.subheadline.bold())
-            if model.claudeInstalled { claudeRow }
-            if let old = model.legacyVersion, model.installedExtension != nil {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
-                    Text("Remove the old MailBridge \(old) in Claude: Settings > Extensions. Otherwise all tools show up twice.")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.caption)
-            }
-            ForEach(model.otherClients, id: \.client.id) { item in
-                Row(state: item.configured ? .ok : .unknown, title: item.client.name) {
-                    Button(item.configured ? "Remove" : "Add") {
-                        model.toggleClient(item.client, configured: item.configured)
+    private var accountsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Mail accounts").font(.subheadline.bold())
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(model.imapAccounts) { account in
+                    let isDefault = account == model.imapAccounts.first
+                    Row(state: .ok, title: account.name, detail: isDefault && model.imapAccounts.count > 1 ? "Default sender" : nil) {
+                        Menu("Options") {
+                            Button("Edit…") { model.editAccount(account) }
+                            if !isDefault { Button("Use as Default Sender") { model.makeDefault(account) } }
+                            Button("Remove") { model.removeAccount(account) }
+                        }
+                        .fixedSize()
+                        .accessibilityLabel("Options for \(account.name)")
                     }
-                    .accessibilityLabel("\(item.configured ? "Remove from" : "Add to") \(item.client.name)")
+                    Divider()
+                }
+                if model.imapAccounts.isEmpty {
+                    Row(state: .warning, title: "No account yet", detail: "Needed before your AI app can use mail") {
+                        Button("Set Up…") { model.addAccount() }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityLabel("Set up mail account")
+                    }
+                } else {
+                    Row(state: nil, title: "Another account") {
+                        Button("Set Up…") { model.addAccount() }.accessibilityLabel("Set up another mail account")
+                    }
                 }
             }
-            Row(state: nil, title: "Other app") {
-                Button("Copy Config") { model.copyStandardConfig() }
-                    .help("Works with any app that supports local MCP servers")
+            .card()
+        }
+        .disabled(model.busy)
+    }
+
+    private var appsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("AI apps").font(.subheadline.bold())
+            VStack(alignment: .leading, spacing: 8) {
+                if model.claudeInstalled {
+                    claudeRow
+                    if let old = model.legacyVersion, model.installedExtension != nil {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                            Text("Remove the old MailBridge \(old) in Claude: Settings > Extensions. Otherwise all tools show up twice.")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.caption)
+                    }
+                    Divider()
+                }
+                ForEach(model.otherClients, id: \.client.id) { item in
+                    Row(state: item.configured ? .ok : .unknown, title: item.client.name) {
+                        Button(item.configured ? "Remove" : "Add") {
+                            model.toggleClient(item.client, configured: item.configured)
+                        }
+                        .accessibilityLabel("\(item.configured ? "Remove from" : "Add to") \(item.client.name)")
+                    }
+                    Divider()
+                }
+                Row(state: nil, title: "Other app") {
+                    Button("Copy Config") { model.copyStandardConfig() }
+                        .help("Works with any app that supports local MCP servers")
+                }
             }
+            .card()
         }
         .disabled(model.busy)
     }
@@ -82,54 +115,6 @@ struct ContentView: View {
         }
     }
 
-    private var mailSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Apple Mail").font(.subheadline.bold())
-            Row(state: model.mailCheck.state, title: model.mailCheck.text) {
-                Button("Test") { model.testMail() }.disabled(model.busy)
-            }
-        }
-    }
-
-    private var imapSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("IMAP accounts").font(.subheadline.bold())
-            Text("Replies and drafts are saved directly on the mail server. You can keep using your Mac meanwhile.")
-                .font(.caption).foregroundStyle(Color.hint)
-                .fixedSize(horizontal: false, vertical: true)
-            ForEach(model.imapAccounts) { account in
-                let isDefault = account == model.imapAccounts.first
-                Row(state: .ok, title: account.name, detail: isDefault && model.imapAccounts.count > 1 ? "Default sender" : nil) {
-                    Menu("Options") {
-                        Button("Edit…") { model.editAccount(account) }
-                        if !isDefault { Button("Use as Default Sender") { model.makeDefault(account) } }
-                        Button("Remove") { model.removeAccount(account) }
-                    }
-                    .fixedSize()
-                    .accessibilityLabel("Options for \(account.name)")
-                }
-            }
-            Row(state: nil, title: model.imapAccounts.isEmpty ? "No account set up" : "Another account") {
-                Button("Set Up…") { model.addAccount() }.accessibilityLabel("Set up IMAP account")
-            }
-        }
-        .disabled(model.busy)
-    }
-
-    private var permissionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Permissions").font(.subheadline.bold())
-            Text("Turn on your AI app in both, then restart it.")
-                .font(.caption).foregroundStyle(Color.hint)
-            Row(state: nil, title: "Automation", detail: "Read mail, create drafts") {
-                Button("Open") { model.openAutomationSettings() }.accessibilityLabel("Open Automation settings")
-            }
-            Row(state: nil, title: "Accessibility", detail: "Reply and edit drafts without IMAP") {
-                Button("Open") { model.openAccessibilitySettings() }.accessibilityLabel("Open Accessibility settings")
-            }
-        }
-    }
-
     private var footer: some View {
         HStack {
             Toggle("Launch at login", isOn: Binding(
@@ -141,6 +126,15 @@ struct ContentView: View {
             Spacer()
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
+    }
+}
+
+extension View {
+    /// Gruppe wie in den Systemeinstellungen: etwas deckender als das Glas darunter
+    func card() -> some View {
+        padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.5)))
     }
 }
 

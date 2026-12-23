@@ -20,15 +20,10 @@ enum Paths {
 
     /// Im App-Bundle mitgelieferter Server (manifest.json, server/, LICENSE, README.md)
     static var bundledMCP: URL? { Bundle.main.resourceURL?.appendingPathComponent("mcp", isDirectory: true) }
-    static var bundledScript: URL? { bundledMCP?.appendingPathComponent("server/mail.jxa.js") }
 
     /// Name des Eintrags in den Config-Dateien
     static let configKey = "mailbridge"
     /// Interne Kennung der Erweiterung: nicht umbenennen, sonst installiert Claude sie doppelt statt als Update
     static let extensionName = "mailbridge"
     static let legacyExtensionName = "apple-mail-mcp"
-
-    /// Systemeinstellungen
-    static let automationPane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
-    static let accessibilityPane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
 }
