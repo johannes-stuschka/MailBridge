@@ -314,10 +314,10 @@ final class SetupModel: ObservableObject {
     /// Erst anmelden, dann speichern: Ein gespeichertes Konto funktioniert auch
     func saveAccount() {
         var account = form.account
-        // Bei einem selbst eingetippten Konto fehlen noch Benutzername und Ports
-        if account.imap.username.isEmpty || account.isICloud && account.imap.host.isEmpty { account = account.completed() }
+        // Bei einem selbst eingetippten Konto fehlen noch Benutzername und Ports. Das Ergänzte bleibt aus dem Formular heraus,
+        // sonst behielte es die alte Adresse, wenn der Nutzer einen Tippfehler darin verbessert.
+        if !account.isICloud || account.imap.username.isEmpty || account.imap.host.isEmpty { account = account.completed() }
         if let problem = account.problem {
-            form.account = account
             form.showsServers = true
             message = problem
             return
@@ -334,7 +334,7 @@ final class SetupModel: ObservableObject {
                 }
                 try LoginTest.run(account, password: password)
                 if !typed.isEmpty { try Keychain.save(password, email: account.email) }
-                var all = try AccountStore.load()
+                var all = try AccountStore.loadForChange()
                 if let i = all.firstIndex(where: { $0.id == original ?? account.id }) { all[i] = account } else { all.append(account) }
                 try AccountStore.save(all)
             }
@@ -355,9 +355,15 @@ final class SetupModel: ObservableObject {
 
     func removeAccount(_ account: ImapAccount) {
         do {
-            try AccountStore.save(try AccountStore.load().filter { $0.id != account.id })
+            try AccountStore.save(try AccountStore.loadForChange().filter { $0.id != account.id })
             message = "\(account.name) was removed from MailBridge. The account in Mail stays as it is."
-            Task.detached { Keychain.delete(email: account.email) }
+            Task.detached {
+                guard !Keychain.delete(email: account.email) else { return }
+                await MainActor.run {
+                    self.message = "\(account.name) was removed, but its password is still in the keychain. " +
+                        "Delete the entry “MailBridge (\(account.id))” in Keychain Access."
+                }
+            }
         } catch {
             message = "Could not remove the account: \(error.localizedDescription)"
         }
@@ -367,7 +373,7 @@ final class SetupModel: ObservableObject {
     /// Das erste Konto ist der Absender, wenn keiner angegeben ist
     func makeDefault(_ account: ImapAccount) {
         do {
-            try AccountStore.save([account] + AccountStore.load().filter { $0.id != account.id })
+            try AccountStore.save([account] + AccountStore.loadForChange().filter { $0.id != account.id })
         } catch {
             message = "Could not save: \(error.localizedDescription)"
         }

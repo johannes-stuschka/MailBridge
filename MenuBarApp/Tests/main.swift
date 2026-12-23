@@ -53,12 +53,19 @@ let stored = try AccountStore.load(store)
 precondition(stored == [icloud, hosted] && !text(store).contains("password"))
 let storeMode = try FileManager.default.attributesOfItem(atPath: store.path)[.posixPermissions] as? Int
 precondition(storeMode == 0o600)
+let folderMode = try FileManager.default.attributesOfItem(atPath: store.deletingLastPathComponent().path)[.posixPermissions] as? Int
+precondition(folderMode == 0o700)
+try Data("{\"accounts\":[".utf8).write(to: store)
+let repaired = try AccountStore.loadForChange(store)
+let aside = store.deletingLastPathComponent().appendingPathComponent("accounts.damaged.json")
+precondition(repaired.isEmpty && !FileManager.default.fileExists(atPath: store.path) && text(aside).hasPrefix("{\"accounts\""))
 
 let secret = #"pä"s\s $wört'"#, testService = "de.stuschka.mailbridge.test"
 try Keychain.save("alt", email: "X@example.com", service: testService)
 try Keychain.save(secret, email: "x@example.com", service: testService)
 precondition(Keychain.read(email: "x@example.com", service: testService) == secret)
-Keychain.delete(email: "x@example.com", service: testService)
+let deleted = Keychain.delete(email: "x@example.com", service: testService), deletedAgain = Keychain.delete(email: "x@example.com", service: testService)
+precondition(deleted && deletedAgain)
 precondition(Keychain.read(email: "x@example.com", service: testService) == nil)
 
 precondition(LoginTest.config(hosted.smtp, scheme: "smtp", password: secret).contains(#"user = "x@example.com:pä\"s\\s $wört'""#))

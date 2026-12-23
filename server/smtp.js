@@ -1,6 +1,6 @@
 'use strict';
 
-const { connect, upgrade, directTls, clean } = require('./imap');
+const { connect, upgrade, uploadTime, directTls, clean } = require('./imap');
 
 // Verschickt eine fertige Mail (nur ASCII). Fehler vor der Annahme: nichts gesendet. Bricht die Verbindung erst nach der
 // Uebergabe ab, ist das Ergebnis offen; dann traegt der Fehler "unknown".
@@ -23,8 +23,8 @@ async function sendMail({ host, port, username, password }, from, recipients, ra
     s.on('error', e => { broken = e; settle(); });
     s.on('close', () => { broken = broken || new Error('Connection to ' + host + ' was closed.'); settle(); });
   };
-  const reply = () => new Promise((resolve, reject) => {
-    waiting = { resolve, reject, timer: setTimeout(() => { broken = new Error(host + ' did not answer in time.'); settle(); }, 60000) };
+  const reply = (timeout = 60000) => new Promise((resolve, reject) => {
+    waiting = { resolve, reject, timer: setTimeout(() => { broken = new Error(host + ' did not answer in time.'); settle(); }, timeout) };
     settle();
   });
   const say = async (line, ok, what) => {
@@ -63,7 +63,7 @@ async function sendMail({ host, port, username, password }, from, recipients, ra
     socket.write(Buffer.from(data + '.\r\n', 'latin1'));
     let r;
     try {
-      r = await reply();
+      r = await reply(uploadTime(data.length));
     } catch (e) {
       e.unknown = true;
       throw e;

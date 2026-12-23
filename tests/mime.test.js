@@ -2,9 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const { EventEmitter } = require('node:events');
+const net = require('node:net');
 const mime = require('../server/mime');
 const html = require('../server/html');
-const { parseResponse, encodeMailbox, decodeMailbox } = require('../server/imap');
+const { Imap, upgrade, parseResponse, encodeMailbox, decodeMailbox } = require('../server/imap');
 
 const mail = (...lines) => mime.parse(Buffer.from(lines.join('\r\n'), 'latin1'));
 
@@ -14,6 +16,9 @@ test('header words, split umlauts, wrong charset', () => {
   assert.strictEqual(mime.decodeWords('=?iso-8859-1?Q?Gr=FC=DFe_an?= dich'), 'Grüße an dich');
   assert.strictEqual(mime.decodeWords('=?nonsense?Q?x=FC?='), 'xü');
   assert.strictEqual(mime.decodeWords('roh \xfc'), 'roh ü');
+  const raw = mail('Subject: ' + Buffer.from('Für Novità').toString('latin1') + ' ', 'From: ' + Buffer.from('Voilà').toString('latin1') + ' <a@b.de>', '', '');
+  assert.strictEqual(mime.decodeWords(mime.header(raw, 'Subject')), 'Für Novità');
+  assert.strictEqual(mime.parseAddresses(mime.header(raw, 'From'))[0].name, 'Voilà');
   const long = 'Ä🙂 '.repeat(40).trim();
   assert.strictEqual(mime.decodeWords(mime.encodeWords(long)), long);
 });
@@ -46,6 +51,19 @@ test('html to text', () => {
   assert.strictEqual(html.htmlToText(html.textToHtml('a\n\n  b <c>  d')), 'a\n\n  b <c>  d');
 });
 
+test('missing end tags', () => {
+  assert.strictEqual(html.htmlToText('<p style="display:none">pre<p>Real text<p>more'), 'Real text\n\nmore');
+  assert.strictEqual(html.htmlToText('<p style="display:none"><b>x<div>real</b></div>'), 'real');
+  assert.strictEqual(html.htmlToText('<div style="display:none"><p>x<p>y</div>z'), 'z');
+  assert.strictEqual(html.htmlToText('<table><tr><td>a<td>b<tr><td style="display:none">x<td>c</table>end'), 'a b\nc\n\nend');
+  assert.strictEqual(html.htmlToText('<ul><li>a<li>b<ul><li>c</ul><li>d</ul>'), '• a\n• b\n• c\n\n• d');
+});
+
+test('draft inside <pre>', () => {
+  const r = html.editDraft('<pre>alter Text\nzwei\n-- \nSig</pre>', 'NEU', 'replace', '');
+  assert.deepStrictEqual([r.previous, r.hasSignature, html.htmlToText(r.html)], ['alter Text\nzwei', true, 'NEU\n\n--\nSig']);
+});
+
 test('own text is replaced, signature and history stay', () => {
   const quote = '<blockquote type="cite"><div>Q</div></blockquote>';
   const edit = (h, sig, mode) => html.editDraft(h, 'NEU', mode, sig);
@@ -74,6 +92,37 @@ test('imap parsing', () => {
     ['1', 'FETCH', ['FLAGS', ['\\Seen'], 'BODY[HEADER.FIELDS (A B)]', Buffer.from('a)b'), 'X', 'q"(', null]]);
   for (const n of ['Entwürfe', 'A&B', '日本語/x', '🙂']) assert.strictEqual(decodeMailbox(encodeMailbox(n)), n);
   assert.strictEqual(encodeMailbox('Entwürfe'), 'Entw&APw-rfe');
+});
+
+// Verbindung ohne Netz: answer bekommt die Kennung des Befehls und liefert die Antwort in Stuecken
+function fakeImap(answer) {
+  const c = new Imap('test');
+  const socket = Object.assign(new EventEmitter(), {
+    setNoDelay() {}, destroy() {},
+    async write(d) { for (const part of answer(String(d).split(' ')[0])) { await new Promise(r => setTimeout(r, 60)); socket.emit('data', Buffer.from(part)); } }
+  });
+  c.attach(socket);
+  return c;
+}
+
+test('flag changes of other mails do not end up in the result', async () => {
+  const c = fakeImap(tag => ['* 12 FETCH (UID 40 FLAGS (\\Seen))\r\n* 3 FETCH (UID 7 FLAGS ())\r\n* 3 FETCH (UID 7 BODY[] {2}\r\nhi)\r\n' + tag + ' OK done\r\n']);
+  const mails = await c.fetch(7, 'FLAGS BODY.PEEK[]');
+  assert.deepStrictEqual(mails.find(m => m.uid === 7), { uid: 7, flags: [], body: Buffer.from('hi') });
+  assert.strictEqual(mails.find(m => m.uid === 40).body, undefined);
+});
+
+test('a slow download is not cut off, a silent server is', async () => {
+  const slow = fakeImap(tag => ['* 1 FETCH (UID 1 BODY[] {5}\r\n', 'a', 'b', 'c', 'd', 'e', ')\r\n' + tag + ' OK\r\n']);
+  const r = await slow.command('FETCH', { timeout: 200 }); // zusammen laenger als 200 ms, aber nie so lange still
+  assert.strictEqual(r.untagged.length, 1);
+  await assert.rejects(fakeImap(() => []).command('NOOP', { timeout: 100 }), /did not answer in time/);
+
+  const server = net.createServer(() => {}).listen(0, '127.0.0.1');
+  await new Promise(done => server.once('listening', done));
+  const socket = net.connect(server.address().port, '127.0.0.1');
+  await assert.rejects(upgrade(socket, 'test', 200), /timed out/);
+  server.close();
 });
 
 test('crafted mails cannot stall the server', () => {

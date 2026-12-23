@@ -359,10 +359,14 @@ async function runImap(action, args) {
   return undefined;
 }
 
+// So lange (ms) wartet eine gemeinsame Abfrage auf die Mail-App. KI-Programme geben Aufrufe oft nach 60 Sekunden auf.
+const MAIL_WAIT = Number(process.env.MAILBRIDGE_MAIL_WAIT) || 45000;
+
 // Mail-App fragen, ohne die IMAP-Konten. Faellt Mail aus, bleiben die IMAP-Konten nutzbar.
 async function fromMail(action, args, accounts, empty) {
   try {
-    return { data: await runMail(action, Object.assign({}, args, { skip_addresses: accounts.map(a => a.email.toLowerCase()) })), warnings: [] };
+    const mailArgs = Object.assign({}, args, { skip_addresses: accounts.map(a => a.email.toLowerCase()) });
+    return { data: await runOsa(action, mailArgs, accounts.length ? MAIL_WAIT : undefined), warnings: [] };
   } catch (e) {
     if (!accounts.length) throw e;
     return { data: empty, warnings: ['Accounts in the Mail app could not be read: ' + e.message] };
@@ -391,12 +395,13 @@ async function draftWindowOpen(subject) {
   }
 }
 
-function runOsa(action, args) {
-  const timeout = action === 'send_draft' || action === 'confirm_send' ? 240000 : action === 'update_draft' ? 180000 : 120000;
+// Die Anfrage geht ueber stdin: Programmargumente (Betreff, Text, Empfaenger) koennte jeder Benutzer des Macs in der Prozessliste lesen
+function runOsa(action, args, limit) {
+  const timeout = limit || (action === 'send_draft' || action === 'confirm_send' ? 240000 : action === 'update_draft' ? 180000 : 120000);
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       OSA,
-      ['-l', 'JavaScript', SCRIPT, JSON.stringify({ action, args })],
+      ['-l', 'JavaScript', SCRIPT],
       { timeout, maxBuffer: 32 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) {
@@ -420,6 +425,8 @@ function runOsa(action, args) {
         resolve(parsed.data);
       }
     );
+    child.stdin.on('error', () => {}); // Start gescheitert: den Fehler meldet execFile
+    child.stdin.end(JSON.stringify({ action, args }));
   });
 }
 

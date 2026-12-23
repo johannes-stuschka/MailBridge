@@ -82,17 +82,51 @@ function attr(token, name) {
   return m ? decodeEntities(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]) : '';
 }
 
+// Tags, deren Ende HTML nicht verlangt: welche ein neues Tag schliesst und bis wohin nach ihnen gesucht wird.
+// Schrift-Tags dazwischen wirken wie im Browser weiter, ausser ueber Tabellenzellen hinweg (all).
+const CELL = { close: ['td', 'th'], stop: ['table'], all: true };
+const ENDS = {
+  li: { close: ['li'], stop: ['ul', 'ol', 'table', 'td', 'th', 'blockquote'] },
+  dt: { close: ['dt', 'dd'], stop: ['dl', 'table', 'td', 'th', 'blockquote'] },
+  td: CELL,
+  th: CELL,
+  tr: { close: ['tr'], stop: ['table'], all: true }
+};
+ENDS.dd = ENDS.dt;
+ENDS.tbody = ENDS.thead = ENDS.tfoot = ENDS.tr;
+const P = { close: ['p'], stop: ['table', 'td', 'th', 'caption', 'button', 'object'] };
+
+// Zitattiefe, Sichtbarkeit und <pre> ergeben sich aus dem Tag selbst und dem darueber
+function inherit(t, parent) {
+  t.quotes = parent.quotes + (t.name === 'blockquote' ? 1 : 0);
+  t.hidden = parent.hidden || t.hides;
+  t.pre = parent.pre || t.name === 'pre';
+}
+const ROOT = { quotes: 0, hidden: false, pre: false };
+
+function impliedEnd(stack, { close, stop, all }) {
+  if (!close.some(n => stack.count.get(n))) return;
+  let i = stack.length - 1;
+  while (i >= 0 && !close.includes(stack[i].name)) if (stop.includes(stack[i--].name)) return;
+  if (i < 0) return;
+  stack.splice(i).forEach((t, n) => {
+    if (n === 0 || all || BLOCK.has(t.name)) return stack.count.set(t.name, stack.count.get(t.name) - 1);
+    inherit(t, stack[stack.length - 1] || ROOT);
+    stack.push(t);
+  });
+}
+
 // Stapel offener Tags; false bei einem schliessenden Tag ohne offenes und bei unsinnig tiefer Verschachtelung
 function track(stack, t) {
   const count = stack.count = stack.count || new Map(); // offene Tags je Name: spart die Suche bei Tags, die nie geoeffnet wurden
   if (t.type === 'open') {
+    if (BLOCK.has(t.name)) impliedEnd(stack, P);
+    if (ENDS[t.name]) impliedEnd(stack, ENDS[t.name]);
     if (stack.length >= 500) return false;
     count.set(t.name, (count.get(t.name) || 0) + 1);
-    const parent = stack[stack.length - 1] || { quotes: 0 };
-    t.quotes = parent.quotes + (t.name === 'blockquote' ? 1 : 0);
     // Versteckter Text ist fuer den Nutzer unsichtbar und soll auch das Modell nicht erreichen
-    t.hidden = parent.hidden || (/none/i.test(t.attrs) && /display\s*:\s*none/i.test(attr(t, 'style')));
-    t.pre = parent.pre || t.name === 'pre';
+    t.hides = /none/i.test(t.attrs) && /display\s*:\s*none/i.test(attr(t, 'style'));
+    inherit(t, stack[stack.length - 1] || ROOT);
     stack.push(t);
     return true;
   }
@@ -124,7 +158,7 @@ function textLines(html, from = 0, to = html.length) {
         if (out.length && out[out.length - 1].text) flush(true);
       }
       track(stack, t);
-      if (/^t[dh]$/.test(t.name) && t.type === 'close' && cur && !/\s$/.test(cur.text)) cur.text += ' ';
+      if (/^t[dh]$/.test(t.name) && cur && !/\s$/.test(cur.text)) cur.text += ' ';
       if (t.type === 'open' && t.name === 'li') { cur = { text: '• ', start: t.start, quote: depth() }; fresh = true; }
       continue;
     }
@@ -132,13 +166,17 @@ function textLines(html, from = 0, to = html.length) {
     if (t.type === 'void' && t.name === 'br') flush(true);
     if (t.type !== 'text') continue;
     const pre = top().pre;
-    const chunks = decodeEntities(html.slice(t.start, t.end)).split(pre ? /\r?\n/ : /$^/);
-    chunks.forEach((c, i) => {
+    // Ein <pre> kann mitten im Text geteilt sein (eigener Text | Signatur)
+    let at = t.start;
+    html.slice(t.start, Math.min(t.end, to)).split(pre ? '\n' : /$^/).forEach((part, i) => {
       if (i) flush(true);
+      const start = at;
+      at += part.length + 1;
+      const c = decodeEntities(pre ? part.replace(/\r$/, '') : part);
       let s = pre ? c : c.replace(/[ \t\r\n\f]+/g, ' ');
       if (!pre && fresh) s = s.replace(/^ /, '');
       if (!s) return;
-      if (!cur) cur = { text: '', start: t.start, quote: depth() };
+      if (!cur) cur = { text: '', start, quote: depth() };
       if (!pre && cur.text.endsWith(' ')) s = s.replace(/^ /, '');
       cur.text += s;
       fresh = false;

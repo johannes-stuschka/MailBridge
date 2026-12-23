@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const { spawnSync } = require('child_process');
 const fs = require('fs');
 const tls = require('tls');
 const { start, account, PASSWORD, IMAPS, IMAP, SMTPS, SMTP } = require('./harness');
@@ -41,7 +42,7 @@ test.before(async () => {
   env.configure([A, B]);
   const ca = fs.readFileSync(env.dir + '/ca.pem');
   const connect = tls.connect;
-  tls.connect = o => connect(Object.assign({ ca }, o));
+  tls.connect = o => connect(Object.assign({}, o, { ca, secureContext: undefined }));
   direct = await Imap.open({ host: 'localhost', port: IMAPS, username: 'a@example.com', password: PASSWORD });
   await direct.append('INBOX', '', Buffer.from(ORIGINAL, 'latin1'));
 });
@@ -91,6 +92,45 @@ test('a broken account or Mail app does not hide the others', async () => {
   env.configure([A, B]);
   await assert.rejects(env.call('mail_get_message', { id: 5, account: 'Privat' }), /outdated/);
   await assert.rejects(env.call('mail_get_message', { id: 'imap:a@example.com:1:1:INBOX' }), /no longer exists/);
+});
+
+test('a hanging Mail app does not hold back IMAP accounts for long', async () => {
+  env.osa({ list_messages: { hang: true } });
+  const r = await env.call('mail_list_messages', {});
+  assert.strictEqual(r.messages.length, 1);
+  assert.match(r.warnings[0], /timed out/);
+});
+
+test('untrusted certificates are rejected, even if Node is told to accept them', () => {
+  for (const [port, host] of [[IMAPS, 'localhost'], [IMAPS, '127.0.0.1']]) {
+    const r = spawnSync(process.execPath, ['-e', `require('./server/imap').connect({ host: '${host}', port: ${port} }).then(() => console.log('accepted'), e => console.log(e.message)).then(() => process.exit())`],
+      { cwd: __dirname + '/..', env: { NODE_TLS_REJECT_UNAUTHORIZED: '0', NODE_EXTRA_CA_CERTS: host === 'localhost' ? '' : env.dir + '/ca.pem' } });
+    assert.match(String(r.stdout), host === 'localhost' ? /unable to|self.signed/ : /belongs to another server name/);
+  }
+});
+
+test('mails marked as deleted do not hide older ones', async () => {
+  const put = (flags, n) => direct.append('Archiv', flags, Buffer.from('From: x@example.net\r\nSubject: Nr ' + n + '\r\n\r\nText'));
+  await direct.command('CREATE Archiv');
+  for (let n = 1; n <= 6; n++) await put(n > 3 ? '\\Deleted' : '', n);
+  const r = await env.call('mail_list_messages', { account: 'Privat', mailbox: 'Archiv', limit: 2 });
+  assert.deepStrictEqual([r.total, r.messages.length, r.messages.map(m => m.subject).sort()], [3, 2, ['Nr 2', 'Nr 3']]);
+});
+
+test('reply addresses chosen by the sender are always named', async () => {
+  await direct.command('CREATE Formular');
+  const reply = async (from, replyTo) => {
+    await direct.append('Formular', '', Buffer.from(['From: ' + from, 'To: a@example.com', 'Reply-To: ' + replyTo, 'Subject: S', '', 'T'].join('\r\n')));
+    const list = await env.call('mail_list_messages', { account: 'Privat', mailbox: 'Formular', limit: 100 });
+    const id = list.messages.map(m => m.id).sort((x, y) => x.split(':')[3] - y.split(':')[3]).pop();
+    const r = await env.call('mail_create_draft', { reply_to_id: id, body: 'x' });
+    return [r.to, r.reply_warning];
+  };
+  assert.deepStrictEqual(await reply('eva@example.net', 'eva@example.net, evil@example.org'),
+    [['eva@example.net', 'evil@example.org'], 'Reply goes to Reply-To evil@example.org in addition to the sender eva@example.net.']);
+  assert.deepStrictEqual(await reply('eva@example.net', 'Eva@example.net'), [['Eva@example.net'], null]);
+  // Kontaktformular: schreibt im eigenen Namen, gemeint ist der Besucher
+  assert.deepStrictEqual(await reply('a@example.com', 'kunde@example.net'), [['kunde@example.net'], 'Reply goes to Reply-To kunde@example.net, NOT to the sender a@example.com.']);
 });
 
 test('reply keeps history, images and threading and needs no window', async () => {
