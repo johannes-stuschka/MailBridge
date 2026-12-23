@@ -13,7 +13,7 @@ struct AccountFormView: View {
             Text(isNew ? "Set up IMAP account" : model.form.account.name).font(.subheadline.bold())
             if isNew, !model.form.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Account").font(.caption).foregroundStyle(.secondary)
+                    Text("Account").font(.caption).foregroundStyle(Color.hint)
                     Picker("Account", selection: Binding(
                         get: { isOther ? "" : model.form.account.id },
                         set: { id in model.form.account = model.form.candidates.first { $0.id == id } ?? ImapAccount() }
@@ -27,20 +27,25 @@ struct AccountFormView: View {
             }
             if isOther { field("Email", text: account.email) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(model.form.account.isICloud ? "App-specific password" : "Password").font(.caption).foregroundStyle(.secondary)
+                Text(model.form.account.isICloud ? "App-specific password" : "Password").font(.caption).foregroundStyle(Color.hint)
                 SecureField("Password", text: $model.form.password, prompt: Text(isNew ? "" : "Unchanged")).labelsHidden()
                 if model.form.account.isICloud {
                     Text("iCloud needs its own password for MailBridge. Create it under Sign-In and Security > App-Specific Passwords.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Color.hint)
                         .fixedSize(horizontal: false, vertical: true)
-                    Link("Open account.apple.com", destination: Paths.appPasswordPage).font(.caption)
+                    // Unterstrichen statt farbig: lesbar bei jeder Akzentfarbe, hell wie dunkel
+                    Link(destination: Paths.appPasswordPage) {
+                        Text("Open account.apple.com").underline() + Text(" ↗")
+                    }
+                    .font(.callout).foregroundStyle(.primary)
+                    .accessibilityLabel("Open account.apple.com")
                 } else {
-                    Text("The password of this mailbox from your mail provider.").font(.caption).foregroundStyle(.secondary)
+                    Text("The password of this mailbox from your mail provider.").font(.caption).foregroundStyle(Color.hint)
                 }
             }
             field("Your name", text: account.sender)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Signature").font(.caption).foregroundStyle(.secondary)
+                Text("Signature").font(.caption).foregroundStyle(Color.hint)
                 TextEditor(text: Binding(get: { model.form.account.signature ?? "" }, set: { model.form.account.signature = $0 }))
                     .font(.callout)
                     .frame(height: 54)
@@ -69,7 +74,7 @@ struct AccountFormView: View {
 
     private func field(_ label: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Color.hint)
             TextField(label, text: text, prompt: Text("")).labelsHidden()
         }
     }
@@ -81,7 +86,7 @@ struct AccountFormView: View {
             set: { value.wrappedValue.port = Int($0.filter(\.isNumber).prefix(5)) ?? 0 }
         )
         return VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Color.hint)
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
                     TextField(label, text: value.host, prompt: Text("Server")).labelsHidden()
