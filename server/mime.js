@@ -9,6 +9,15 @@ const { htmlToText } = require('./html');
 
 const latin1 = s => Buffer.from(s, 'latin1');
 
+// Rohdaten nie mit trim() kuerzen: es haelt das Byte 0xA0 fuer Leerraum, das letzte von "à" in UTF-8
+function trimAscii(s) {
+  const blank = c => c === ' ' || c === '\t' || c === '\r' || c === '\n';
+  let from = 0, to = s.length;
+  while (from < to && blank(s[from])) from++;
+  while (to > from && blank(s[to - 1])) to--;
+  return s.slice(from, to);
+}
+
 function decodeCharset(buf, charset) {
   const name = String(charset || '').toLowerCase().replace(/^["']|["']$/g, '');
   if (!name || name === 'us-ascii' || name === 'ascii' || name === 'utf-8' || name === 'utf8') {
@@ -58,7 +67,7 @@ function parseParams(raw) {
   const re = /;\s*([^\s=;*]+)(?:\*(\d+))?(\*)?\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;]*))/g;
   let p;
   while ((p = re.exec(raw || ''))) {
-    const value = p[4] !== undefined ? p[4].replace(/\\(.)/g, '$1') : p[5].trim();
+    const value = p[4] !== undefined ? p[4].replace(/\\(.)/g, '$1') : trimAscii(p[5]);
     const name = p[1].toLowerCase();
     if (p[2] === undefined && !p[3]) params[name] = decodeWords(value);
     else (parts[name] = parts[name] || []).push({ n: Number(p[2] || 0), ext: !!p[3], value });
@@ -97,7 +106,7 @@ function parseHeaders(src, start, end) {
 
 function header(node, name) {
   const h = node.headers.find(x => x.name.toLowerCase() === name.toLowerCase());
-  return h ? h.raw.replace(/\r\n/g, '').trim() : '';
+  return h ? trimAscii(h.raw.replace(/\r\n/g, '')) : '';
 }
 
 function parsePart(src, start, end, depth) {
@@ -174,13 +183,13 @@ function parseAddresses(value) {
   const out = [];
   let cur = '', note = '', quoted = false, angle = false, comment = 0;
   const push = () => {
-    const s = cur.trim(), old = note.trim();
+    const s = trimAscii(cur), old = trimAscii(note);
     cur = note = '';
     if (!s) return;
     const m = /^([\s\S]*?)<([^<>]*)>\s*$/.exec(s);
     const address = oneLine(m ? m[2] : s).replace(/\s+/g, '');
     if (!address) return;
-    let name = m ? m[1].trim() : old; // alte Schreibweise: adresse (Name)
+    let name = m ? trimAscii(m[1]) : old; // alte Schreibweise: adresse (Name)
     if (/^".*"$/.test(name)) name = name.slice(1, -1).replace(/\\(.)/g, '$1');
     out.push({ name: oneLine(decodeWords(name)) || null, address });
   };

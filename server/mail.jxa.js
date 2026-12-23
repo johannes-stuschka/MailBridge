@@ -1,13 +1,20 @@
 // JXA-Skript (JavaScript for Automation), wird von index.js per
-//   osascript -l JavaScript mail.jxa.js '<json>'
+//   osascript -l JavaScript mail.jxa.js  (Anfrage als JSON ueber stdin, damit sie nicht in der Prozessliste steht;
+//   fuer feste Anfragen ohne Mailinhalt geht auch: mail.jxa.js '<json>')
 // aufgerufen. Liest aus Apple Mail und legt Entwuerfe an. Gesendet wird nur
 // nach Bestaetigungsdialog UND Touch ID/Passwort am Mac (send_draft).
 // Geloescht, verschoben oder markiert wird nie.
 
+function readStdin() {
+  ObjC.import('Foundation');
+  var data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+  return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
+}
+
 function run(argv) {
   var out;
   try {
-    var req = JSON.parse(argv[0] || '{}');
+    var req = JSON.parse(argv[0] || readStdin() || '{}');
     out = { ok: true, data: dispatch(req.action, req.args || {}) };
   } catch (e) {
     out = { ok: false, error: String(e && e.message ? e.message : e) };
@@ -558,8 +565,11 @@ function createReply(Mail, args, bodyText) {
   if (safe(() => orig.id(), null) === null) throw new Error('Original message ' + rid + ' not found.');
   var senderAddr = extractAddr(safe(() => orig.sender(), ''));
   var replyTo = String(safe(() => orig.replyTo(), '') || '');
-  var replyWarning = replyTo && extractAddr(replyTo).toLowerCase() !== senderAddr.toLowerCase()
-    ? 'Reply goes to Reply-To ' + extractAddr(replyTo) + ', NOT to the sender ' + senderAddr + '.' : null;
+  // Jede abweichende Adresse nennen: der Absender bestimmt sie, und der Verlauf geht mit an sie
+  var replyAddrs = replyTo.match(/[^\s<>,;:"()]+@[^\s<>,;:"()]+/g) || (replyTo ? [extractAddr(replyTo)] : []);
+  var elsewhere = replyAddrs.filter(a => a.toLowerCase() !== senderAddr.toLowerCase());
+  var replyWarning = elsewhere.length ? 'Reply goes to Reply-To ' + elsewhere.join(', ') +
+    (elsewhere.length < replyAddrs.length ? ' in addition to the sender ' : ', NOT to the sender ') + senderAddr + '.' : null;
 
   var draft = Mail.reply(orig, { openingWindow: true, replyToAll: args.reply_all === true });
   var subject = String(safe(() => draft.subject(), ''));

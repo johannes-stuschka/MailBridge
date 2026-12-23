@@ -16,7 +16,11 @@ struct AccountFormView: View {
                     Text("Account").font(.caption).foregroundStyle(Color.hint)
                     Picker("Account", selection: Binding(
                         get: { isOther ? "" : model.form.account.id },
-                        set: { id in model.form.account = model.form.candidates.first { $0.id == id } ?? ImapAccount() }
+                        set: { id in
+                            model.form.account = model.form.candidates.first { $0.id == id } ?? ImapAccount()
+                            // Sonst ginge das Passwort des einen Kontos an den Server des anderen
+                            model.form.password = ""
+                        }
                     )) {
                         ForEach(model.form.candidates) { Text($0.name).tag($0.id) }
                         Divider()

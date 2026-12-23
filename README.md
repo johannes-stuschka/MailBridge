@@ -99,7 +99,7 @@ Mail content comes from third parties and may try to steer the model (prompt inj
 - The dialog warns about non-ASCII addresses, Bcc, more than 5 recipients, attachments and invisible characters. For replies the tool reports a Reply-To redirect.
 - Input is checked on the server: ASCII addresses only, at most 20 per field and 30 in total, text up to 20,000 characters, at most 25 new drafts and 50 edits per session.
 - Invisible control and bidi characters are removed from mails that are read.
-- IMAP passwords are stored only in the macOS keychain, never in config files, logs or answers to the AI app. Server certificates are always checked.
+- IMAP passwords are stored only in the macOS keychain, never in config files, logs or answers to the AI app. Server certificates are always checked. Mail text and recipients are never passed as program arguments, so other users of the Mac cannot see them in the process list.
 - Editing never sends. Added and removed recipients are listed in the result.
 
 Remaining risks:

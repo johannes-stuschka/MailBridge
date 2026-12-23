@@ -21,9 +21,22 @@ function netError(e, host) {
 // 993 und 465 sprechen sofort TLS, alle anderen Ports wechseln per STARTTLS dorthin
 const directTls = port => port === 993 || port === 465;
 
-function connect({ host, port }, timeout = 15000) {
+// Zertifikate immer pruefen, auch wenn NODE_TLS_REJECT_UNAUTHORIZED es abschaltet. Neben den Stellen, die Node kennt, gelten
+// die im macOS-Schluesselbund (z. B. einer Firma), wie in Mail und beim Anmeldetest der App; aeltere Node-Versionen koennen das nicht.
+let trusted;
+function tlsOptions(host) {
+  if (!trusted) {
+    const ca = tls.getCACertificates ? tls.getCACertificates('default').concat(tls.getCACertificates('system')) : undefined;
+    trusted = tls.createSecureContext({ ca });
+  }
+  return { servername: host, rejectUnauthorized: true, secureContext: trusted };
+}
+
+const TIMEOUT = 15000;
+
+function connect({ host, port }, timeout = TIMEOUT) {
   return new Promise((resolve, reject) => {
-    const socket = directTls(port) ? tls.connect({ host, port, servername: host }) : net.connect({ host, port });
+    const socket = directTls(port) ? tls.connect(Object.assign({ host, port }, tlsOptions(host))) : net.connect({ host, port });
     const fail = e => { clearTimeout(timer); socket.destroy(); reject(netError(e, host)); };
     const timer = setTimeout(() => fail(new Error('timed out')), timeout);
     socket.once('error', fail);
@@ -35,13 +48,20 @@ function connect({ host, port }, timeout = 15000) {
   });
 }
 
-function upgrade(socket, host) {
+function upgrade(socket, host, timeout = TIMEOUT) {
   return new Promise((resolve, reject) => {
-    const secure = tls.connect({ socket, servername: host });
-    secure.once('error', e => { socket.destroy(); reject(netError(e, host)); });
-    secure.once('secureConnect', () => { secure.removeAllListeners('error'); resolve(secure); });
+    const secure = tls.connect(Object.assign({ socket }, tlsOptions(host)));
+    const fail = e => { clearTimeout(timer); secure.destroy(); socket.destroy(); reject(netError(e, host)); };
+    const timer = setTimeout(() => fail(new Error('timed out')), timeout);
+    // Bleibt haengen: nach dem Abbruch kann noch ein Fehler kommen, der sonst den Prozess beendet
+    secure.on('error', fail);
+    secure.once('close', () => fail(new Error('closed during the TLS handshake')));
+    secure.once('secureConnect', () => { clearTimeout(timer); secure.removeAllListeners('error'); secure.removeAllListeners('close'); resolve(secure); });
   });
 }
+
+// Zeit fuers Hochladen: mindestens 2 Minuten, dazu genug fuer eine langsame Leitung (50 KB/s)
+const uploadTime = bytes => 120000 + bytes / 50;
 
 // Modified UTF-7 fuer Postfachnamen ("Entw&APw-rfe")
 function decodeMailbox(s) {
@@ -151,7 +171,7 @@ class Imap {
   attach(socket) {
     this.socket = socket;
     socket.setNoDelay(true);
-    socket.on('data', d => { this.chunks.push(d); this.size += d.length; if (this.size >= this.need) this.drain(); });
+    socket.on('data', d => { this.chunks.push(d); this.size += d.length; if (this.size >= this.need) this.drain(); else this.arm(); });
     socket.on('error', e => this.fail(netError(e, this.host)));
     socket.on('close', () => this.fail(new Error('Connection to ' + this.host + ' was closed.')));
   }
@@ -288,7 +308,9 @@ class Imap {
   // Liefert [{ uid, flags, date, size, body }]
   async fetch(set, items, byUid = true) {
     const r = await this.command((byUid ? 'UID ' : '') + 'FETCH ' + set + ' (UID ' + items + ')', { timeout: 120000 });
-    return r.untagged.filter(u => /^FETCH$/i.test(u.data[1]) && Array.isArray(u.data[2])).map(u => {
+    // Eine Mail kann auf mehrere Antworten verteilt sein, und Server melden zwischendurch geaenderte Markierungen anderer Mails
+    const mails = new Map();
+    r.untagged.filter(u => /^FETCH$/i.test(u.data[1]) && Array.isArray(u.data[2])).forEach(u => {
       const out = {};
       for (let i = 0; i + 1 < u.data[2].length; i += 2) {
         const key = String(u.data[2][i]).toUpperCase(), v = u.data[2][i + 1];
@@ -298,13 +320,14 @@ class Imap {
         else if (key === 'RFC822.SIZE') out.size = Number(v);
         else if (key.startsWith('BODY[')) out.body = Buffer.isBuffer(v) ? v : Buffer.from(v || '', 'latin1');
       }
-      return out;
-    }).filter(m => m.uid);
+      if (out.uid) mails.set(out.uid, Object.assign(mails.get(out.uid) || {}, out));
+    });
+    return [...mails.values()];
   }
 
   // Legt eine Mail ab; UID der neuen Mail, falls der Server sie nennt
   async append(path, flags, raw) {
-    const r = await this.command(['APPEND ', astring(path), ' (' + flags + ') ', raw], { timeout: 120000 });
+    const r = await this.command(['APPEND ', astring(path), ' (' + flags + ') ', raw], { timeout: uploadTime(raw.length) });
     const m = /\[APPENDUID (\d+) (\d+)\]/i.exec(r.text);
     return m ? { uidvalidity: Number(m[1]), uid: Number(m[2]) } : null;
   }
@@ -318,4 +341,4 @@ class Imap {
   }
 }
 
-module.exports = { Imap, astring, connect, upgrade, directTls, clean, encodeMailbox, decodeMailbox, parseResponse };
+module.exports = { Imap, astring, connect, upgrade, uploadTime, directTls, clean, encodeMailbox, decodeMailbox, parseResponse };

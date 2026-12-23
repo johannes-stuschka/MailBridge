@@ -66,13 +66,26 @@ enum AccountStore {
         return try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).accounts
     }
 
+    /// Zum Ändern: Eine beschädigte Datei wird beiseitegelegt, sonst ließe sich nie wieder ein Konto speichern
+    static func loadForChange(_ url: URL = Paths.accountsFile) throws -> [ImapAccount] {
+        do { return try load(url) } catch is DecodingError {
+            let aside = url.deletingPathExtension().appendingPathExtension("damaged.json")
+            try? FileManager.default.removeItem(at: aside)
+            try FileManager.default.moveItem(at: url, to: aside)
+            return []
+        }
+    }
+
     static func save(_ accounts: [ImapAccount], to url: URL = Paths.accountsFile) throws {
         // Sprache der Zeile „Am … schrieb …“ in Antworten
         let language = Locale.preferredLanguages.first?.hasPrefix("de") == true ? "de" : "en"
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
         let data = try encoder.encode(File(language: language, accounts: accounts))
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Zuerst der Ordner: so ist die neue Datei auch vor dem nächsten Schritt für andere Benutzer nicht lesbar
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         try data.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
@@ -102,8 +115,11 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func delete(email: String, service: String = service) {
-        _ = Shell.run(tool, ["delete-generic-password", "-s", service, "-a", email.lowercased()], timeout: 30)
+    /// true, wenn danach kein Eintrag mehr da ist (44: es gab keinen)
+    @discardableResult
+    static func delete(email: String, service: String = service) -> Bool {
+        let r = Shell.run(tool, ["delete-generic-password", "-s", service, "-a", email.lowercased()], timeout: 30)
+        return r.ok || r.status == 44
     }
 }
 

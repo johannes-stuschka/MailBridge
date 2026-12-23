@@ -82,9 +82,14 @@ function summarize(acct, box, m) {
 const publicSummary = s => { delete s._head; return s; };
 const byDateDesc = (a, b) => String(b.date_received || '').localeCompare(String(a.date_received || ''));
 
-async function fetchSummaries(c, acct, box, set, byUid) {
-  return (await c.fetch(set, SUMMARY, byUid)).filter(m => m.flags && !m.flags.includes('\\deleted'))
-    .map(m => summarize(acct, box, m)).sort(byDateDesc);
+// In Bloecken, weil Server die Laenge einer Befehlszeile begrenzen
+async function fetchSummaries(c, acct, box, uids) {
+  const found = [];
+  for (let i = 0; i < uids.length; i += 500) {
+    const block = uids.slice(i, i + 500);
+    found.push(...(await c.fetch(block.join(','), SUMMARY)).filter(m => m.flags && m.body && block.includes(m.uid)));
+  }
+  return found.map(m => summarize(acct, box, m)).sort(byDateDesc);
 }
 
 function listMessages(acct, args) {
@@ -92,13 +97,9 @@ function listMessages(acct, args) {
     const need = (args.offset || 0) + (args.limit || 20);
     const name = args.mailbox || 'INBOX';
     const box = await open(c, same(name, 'INBOX') ? findBox([], name) : findBox(await c.list(), name));
-    if (args.unread_only) {
-      const uids = await c.search('UNSEEN UNDELETED');
-      const messages = uids.length ? await fetchSummaries(c, acct, box, uids.slice(-need).join(','), true) : [];
-      return { total: uids.length, messages: messages.map(publicSummary) };
-    }
-    const messages = box.exists ? await fetchSummaries(c, acct, box, Math.max(1, box.exists - need + 1) + ':' + box.exists, false) : [];
-    return { total: box.exists, messages: messages.map(publicSummary) };
+    const uids = await c.search(args.unread_only ? 'UNSEEN UNDELETED' : 'UNDELETED');
+    const messages = await fetchSummaries(c, acct, box, uids.slice(-need));
+    return { total: uids.length, messages: messages.map(publicSummary) };
   });
 }
 
@@ -109,7 +110,7 @@ function search(acct, args) {
     const q = astring(oneLine(args.query));
     const cond = args.field === 'subject' ? ['SUBJECT ', q] : args.field === 'sender' ? ['FROM ', q] : ['OR SUBJECT ', q, ' FROM ', q];
     const uids = await c.search([Buffer.isBuffer(q) ? 'CHARSET UTF-8 UNDELETED ' : 'UNDELETED '].concat(cond));
-    const messages = uids.length ? await fetchSummaries(c, acct, box, uids.slice(-(args.limit || 20)).join(','), true) : [];
+    const messages = await fetchSummaries(c, acct, box, uids.slice(-(args.limit || 20)));
     return { total: uids.length, messages: messages.map(publicSummary) };
   });
 }
@@ -123,11 +124,12 @@ async function fetchById(c, ref, { write, partial } = {}) {
   const box = await open(c, findBox(same(ref.mailbox, 'INBOX') ? [] : await c.list(), ref.mailbox), write);
   const gone = () => new Error('This mail no longer exists in "' + ref.mailbox + '" (moved, changed or deleted). Get the current id from the list.');
   if (box.uidvalidity !== ref.uidvalidity) throw gone();
-  const info = (await c.fetch(ref.uid, 'FLAGS INTERNALDATE RFC822.SIZE'))[0];
-  if (!info || info.flags.includes('\\deleted')) throw gone();
+  const get = async items => (await c.fetch(ref.uid, items)).find(m => m.uid === ref.uid);
+  const info = await get('FLAGS INTERNALDATE RFC822.SIZE');
+  if (!info || !info.flags || info.flags.includes('\\deleted')) throw gone();
   const large = info.size > MAX_MAIL;
   if (large && !partial) throw new Error('This mail is larger than 40 MB. Please edit it in Mail.');
-  const m = (await c.fetch(ref.uid, large ? 'BODY.PEEK[]<0.' + PARTIAL + '>' : 'BODY.PEEK[]'))[0];
+  const m = await get(large ? 'BODY.PEEK[]<0.' + PARTIAL + '>' : 'BODY.PEEK[]');
   if (!m || !m.body || !m.body.length) throw gone();
   return { box, raw: m.body, flags: info.flags, date: info.date, large };
 }
@@ -243,8 +245,9 @@ async function createReply(args) {
     const sender = people(root, 'From'), replyTo = people(root, 'Reply-To');
     const own = accounts.map(a => a.email);
     const isOwn = a => own.some(o => same(o, a.address));
-    // Antwort auf eine selbst gesendete Mail geht wie in Mail an deren Empfaenger
-    const mine = sender.length > 0 && isOwn(sender[0]);
+    // Antwort auf eine selbst gesendete Mail geht wie in Mail an deren Empfaenger. Nennt sie eine fremde Antwortadresse,
+    // ist sie meist von einem Kontaktformular im eigenen Namen: dann ist diese gemeint.
+    const mine = sender.length > 0 && isOwn(sender[0]) && replyTo.every(isOwn);
     const main = mine ? people(root, 'To') : replyTo.length ? replyTo : sender;
     const warnings = [];
     const usable = list => list.filter(a => {
@@ -261,7 +264,7 @@ async function createReply(args) {
     const shown = mime.displayed(root);
     const quote = shown.map(n => n.type === 'text/html' ? html.quotable(mime.textOf(n)) : '<div>' + html.textToHtml(mime.textOf(n)) + '</div>').join('');
     let size = 0;
-    const images = mime.walk(root).filter(n => /^image\//.test(n.type) && /^[\x21-\x7E]+$/.test(n.cid) && !/[<>]/.test(n.cid) && quote.includes('cid:' + n.cid))
+    const images = mime.walk(root).filter(n => /^image\/[a-z0-9.+-]+$/.test(n.type) && /^[\x21-\x7E]+$/.test(n.cid) && !/[<>]/.test(n.cid) && quote.includes('cid:' + n.cid))
       .filter(n => { size += n.end - n.bodyStart; return size <= MAX_IMAGES; });
     if (size > MAX_IMAGES) warnings.push('Some images of the quoted history were left out because they are too large.');
     const body = page(ownBlock(acct, args.body) + '<div><br><blockquote type="cite"><div>' + html.escapeHtml(attribution(root, language)) +
@@ -276,11 +279,14 @@ async function createReply(args) {
       inReplyTo: origId, references: refs.slice(-20).filter(r => r !== origId).concat(origId || []).join(' ')
     };
     const saved = await store(c, acct, await specialBox(c, 'drafts'), mime.build(draftHeaders(acct, h), body, images), h.id);
-    const redirected = !mine && replyTo.length && sender.length && !same(replyTo[0].address, sender[0].address);
+    const from = sender[0] ? sender[0].address : 'unknown';
+    // Jede abweichende Adresse nennen: der Absender bestimmt sie, und der Verlauf geht mit an sie
+    const redirected = mine ? [] : addresses(replyTo).filter(a => !same(a, from));
     return {
       draft_id: makeId(acct, saved, saved.uid), reply: true, account: accountName(acct), text_inserted: true, saved_to_drafts: true, sent: false,
       from: acct.email, subject: h.subject, to: addresses(to), cc: addresses(cc), bcc: addresses(bcc),
-      reply_warning: redirected ? 'Reply goes to Reply-To ' + replyTo[0].address + ', NOT to the sender ' + sender[0].address + '.' : null,
+      reply_warning: redirected.length ? 'Reply goes to Reply-To ' + redirected.join(', ') +
+        (redirected.length < replyTo.length ? ' in addition to the sender ' : ', NOT to the sender ') + from + '.' : null,
       warnings, note: SAVED + ' The user sends replies themselves in Mail.'
     };
   });
@@ -289,10 +295,10 @@ async function createReply(args) {
 function listDrafts(acct, args) {
   return withImap(acct, async c => {
     const box = await open(c, await specialBox(c, 'drafts'));
-    const limit = args.limit || 30;
-    const found = box.exists ? await fetchSummaries(c, acct, box, Math.max(1, box.exists - limit + 1) + ':' + box.exists, false) : [];
+    const uids = await c.search('UNDELETED');
+    const found = await fetchSummaries(c, acct, box, uids.slice(-(args.limit || 30)));
     return {
-      total: box.exists,
+      total: uids.length,
       messages: found.map(s => {
         const to = addresses(people(s._head, 'To')), date = iso(sentDate(s._head));
         return Object.assign(publicSummary(s), { saved_draft_id: s.id, to, date_sent: date });

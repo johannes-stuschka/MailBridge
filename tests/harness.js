@@ -152,13 +152,16 @@ async function start(extraDovecot) {
   fs.mkdirSync(settings, { recursive: true });
   const configure = (accounts, language) => fs.writeFileSync(settings + '/accounts.json', JSON.stringify({ language: language || 'de', accounts }));
 
-  // osascript: schreibt Aufrufe mit und antwortet aus osa.json ({ aktion: daten | { error } })
+  // osascript: schreibt Aufrufe mit und antwortet aus osa.json ({ aktion: daten | { error } | { hang } })
   fs.mkdirSync(dir + '/bin');
   fs.writeFileSync(dir + '/bin/osascript', `#!${process.execPath}
-const fs = require('fs'), req = JSON.parse(process.argv[5]);
+const fs = require('fs');
+if (process.argv.length > 5) throw new Error('requests must not appear in the process list');
+const req = JSON.parse(fs.readFileSync(0, 'utf8'));
 fs.appendFileSync('${dir}/osa.log', JSON.stringify(req) + '\\n');
 const a = JSON.parse(fs.readFileSync('${dir}/osa.json'))[req.action];
-console.log(JSON.stringify(a === undefined ? { ok: false, error: 'unexpected ' + req.action } : a.error ? { ok: false, error: a.error } : { ok: true, data: a }));
+if (a && a.hang) setTimeout(() => {}, 60000);
+else console.log(JSON.stringify(a === undefined ? { ok: false, error: 'unexpected ' + req.action } : a.error ? { ok: false, error: a.error } : { ok: true, data: a }));
 `);
   fs.writeFileSync(dir + '/bin/security', `#!/bin/sh
 [ "$1" = find-generic-password ] && [ "$3" = de.stuschka.mailbridge ] || exit 44
@@ -170,7 +173,7 @@ cat "${dir}/secret"
   osa({});
 
   const child = spawn(process.execPath, [path.join(__dirname, '../server/index.js')], {
-    env: { PATH: dir + '/bin:' + process.env.PATH, HOME: dir, NODE_EXTRA_CA_CERTS: dir + '/ca.pem', TZ: 'Europe/Berlin' }, stdio: ['pipe', 'pipe', 'inherit']
+    env: { PATH: dir + '/bin:' + process.env.PATH, HOME: dir, NODE_EXTRA_CA_CERTS: dir + '/ca.pem', TZ: 'Europe/Berlin', MAILBRIDGE_MAIL_WAIT: 3000 }, stdio: ['pipe', 'pipe', 'inherit']
   });
   const waiting = new Map();
   let n = 0;
