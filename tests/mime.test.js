@@ -6,6 +6,7 @@ const { EventEmitter } = require('node:events');
 const net = require('node:net');
 const mime = require('../server/mime');
 const html = require('../server/html');
+const { stripInvisible } = require('../server/text');
 const { Imap, upgrade, parseResponse, encodeMailbox, decodeMailbox } = require('../server/imap');
 
 const mail = (...lines) => mime.parse(Buffer.from(lines.join('\r\n'), 'latin1'));
@@ -49,6 +50,11 @@ test('html to text', () => {
   assert.strictEqual(t('<div>sichtbar<span style="display:none">geheim</span></div><!-- k --><style>x</style>'), 'sichtbar');
   assert.strictEqual(t('x<blockquote>q<blockquote>r</blockquote></blockquote>y'), 'x\n> q\n>> r\ny');
   assert.strictEqual(html.htmlToText(html.textToHtml('a\n\n  b <c>  d')), 'a\n\n  b <c>  d');
+});
+
+test('joined emojis stay whole, hidden characters go', () => {
+  for (const s of ['👩\u200D💻', '👩🏽\u200D🚀', '❤️\u200D🔥', '👨\u200D👩\u200D👧']) assert.strictEqual(stripInvisible(s), s);
+  assert.strictEqual(stripInvisible('a\u200Db👩\u200D\u200D\u200Bc\u200D💻'), 'ab👩c💻');
 });
 
 test('missing end tags', () => {
