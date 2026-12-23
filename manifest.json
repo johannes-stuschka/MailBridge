@@ -2,10 +2,10 @@
   "manifest_version": "0.2",
   "name": "mailbridge",
   "display_name": "MailBridge",
-  "version": "1.3.2",
+  "version": "2.0.0",
   "icon": "icon.png",
-  "description": "Reads Apple Mail, creates drafts and replies (with full history) and edits drafts. Sends only after a confirmation dialog and Touch ID/password on your Mac.",
-  "long_description": "Local MCP server without third-party dependencies. Talks to the Mail app through JavaScript for Automation, needs no password and no network connection. Never deletes or moves anything. It only sends a draft the tool created in the same session, after you confirm the full text in a dialog on your Mac and authenticate with Touch ID or your Mac password.",
+  "description": "Reads your mail over IMAP, creates drafts and replies (with full history) and edits drafts. Sends only after a confirmation dialog and Touch ID/password on your Mac.",
+  "long_description": "Local MCP server without third-party dependencies. Works directly on the mail server, so replies and drafts need no window, no keyboard and no macOS permissions. Accounts are set up once in the MailBridge menu bar app (github.com/johannes-stuschka/MailBridge); their passwords stay in the macOS keychain. Never deletes or moves mail, it only replaces the old version of a draft it edits. It only sends a draft the tool created in the same session, after you confirm the full text in a dialog on your Mac and authenticate with Touch ID or your Mac password.",
   "author": { "name": "Johannes Stuschka" },
   "license": "MIT",
   "server": {
@@ -23,7 +23,7 @@
     { "name": "mail_search", "description": "Search subject/sender" },
     { "name": "mail_get_message", "description": "Read a complete mail" },
     { "name": "mail_create_draft", "description": "Create a draft, reply or reply-all (does not send)" },
-    { "name": "mail_list_drafts", "description": "List open and saved drafts" },
+    { "name": "mail_list_drafts", "description": "List drafts" },
     { "name": "mail_update_draft", "description": "Edit a draft (text, subject, recipients), history stays intact" },
     { "name": "mail_send_draft", "description": "Send an own new draft, only after dialog + Touch ID" }
   ],

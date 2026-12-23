@@ -27,6 +27,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Checks whether MailBridge can reach Apple Mail.</string>
+	<string>Fills in the server settings when you set up a mail account.</string>
 </dict>
 </plist>

@@ -5,75 +5,97 @@ struct ContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header
-            if let update = model.update {
-                Row(state: nil, title: "Version \(update.version) available") {
-                    Button("Update") { model.installUpdate() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.busy)
-                        .accessibilityLabel("Update MailBridge")
-                }
+            HeaderView(version: model.bundledVersion, available: model.update?.version, note: model.updateNote, busy: model.busy,
+                       check: model.checkForUpdates, install: model.installUpdate)
+            if model.showsAccountForm {
+                AccountFormView().card()
+            } else {
+                accountsSection
+                appsSection
             }
-            Divider()
-            appsSection
-            Divider()
-            mailSection
-            Divider()
-            permissionSection
             if let msg = model.message {
                 Text(msg)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+                    .card()
             }
-            Divider()
             footer
         }
         .padding(14)
         .frame(width: 320)
         .background(MenuBarPin())
+        // Das Glas liefert das System (Fenster der MenuBarExtra). Die halbdeckende Schicht hält die Schrift lesbar,
+        // auch wenn dahinter ein helles oder unruhiges Fenster liegt.
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
         .onAppear { model.refresh() }
-        .onDisappear { if !model.busy { model.message = nil } }
+        .onDisappear { if !model.busy { model.clearMessages() } }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
-            Text("MailBridge").font(.headline)
-            Text(model.bundledVersion).font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            if model.busy { ProgressView().controlSize(.small) }
-            if model.update == nil {
-                Button("Check for Updates") { model.checkForUpdates() }
-                    .controlSize(.small)
-                    .disabled(model.busy)
+    private var accountsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Mail accounts").font(.subheadline.bold())
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(model.imapAccounts) { account in
+                    let isDefault = account == model.imapAccounts.first
+                    Row(state: .ok, title: account.name, detail: isDefault && model.imapAccounts.count > 1 ? "Default sender" : nil) {
+                        Menu("Options") {
+                            Button("Edit…") { model.editAccount(account) }
+                            if !isDefault { Button("Use as Default Sender") { model.makeDefault(account) } }
+                            Button("Remove") { model.removeAccount(account) }
+                        }
+                        .fixedSize()
+                        .accessibilityLabel("Options for \(account.name)")
+                    }
+                    Divider()
+                }
+                if model.imapAccounts.isEmpty {
+                    Row(state: .warning, title: "No account yet", detail: "Needed before your AI app can use mail") {
+                        Button("Set Up…") { model.addAccount() }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityLabel("Set up mail account")
+                    }
+                } else {
+                    Row(state: nil, title: "Another account") {
+                        Button("Set Up…") { model.addAccount() }.accessibilityLabel("Set up another mail account")
+                    }
+                }
             }
+            .card()
         }
+        .disabled(model.busy)
     }
 
     private var appsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Apps").font(.subheadline.bold())
-            if model.claudeInstalled { claudeRow }
-            if let old = model.legacyVersion, model.installedExtension != nil {
-                Text("Remove the old MailBridge \(old) in Claude: Settings > Extensions. Otherwise all tools show up twice.")
-                    .font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(model.otherClients, id: \.client.id) { item in
-                Row(state: item.configured ? .ok : .unknown, title: item.client.name) {
-                    Button(item.configured ? "Remove" : "Add") {
-                        model.toggleClient(item.client, configured: item.configured)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("AI apps").font(.subheadline.bold())
+            VStack(alignment: .leading, spacing: 8) {
+                if model.claudeInstalled {
+                    claudeRow
+                    if let old = model.legacyVersion, model.installedExtension != nil {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                            Text("Remove the old MailBridge \(old) in Claude: Settings > Extensions. Otherwise all tools show up twice.")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.caption)
                     }
-                    .accessibilityLabel("\(item.configured ? "Remove from" : "Add to") \(item.client.name)")
+                    Divider()
+                }
+                ForEach(model.otherClients, id: \.client.id) { item in
+                    Row(state: item.configured ? .ok : .unknown, title: item.client.name) {
+                        Button(item.configured ? "Remove" : "Add") {
+                            model.toggleClient(item.client, configured: item.configured)
+                        }
+                        .accessibilityLabel("\(item.configured ? "Remove from" : "Add to") \(item.client.name)")
+                    }
+                    Divider()
+                }
+                Row(state: nil, title: "Other app") {
+                    Button("Copy Config") { model.copyStandardConfig() }
+                        .help("Works with any app that supports local MCP servers")
                 }
             }
-            Row(state: nil, title: "Other app") {
-                Button("Copy Config") { model.copyStandardConfig() }
-                    .help("Works with any app that supports local MCP servers")
-            }
+            .card()
         }
         .disabled(model.busy)
     }
@@ -93,29 +115,6 @@ struct ContentView: View {
         }
     }
 
-    private var mailSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Apple Mail").font(.subheadline.bold())
-            Row(state: model.mailCheck.state, title: model.mailCheck.text) {
-                Button("Test") { model.testMail() }.disabled(model.busy)
-            }
-        }
-    }
-
-    private var permissionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Permissions").font(.subheadline.bold())
-            Text("Turn on your AI app in both, then restart it.")
-                .font(.caption).foregroundStyle(.secondary)
-            Row(state: nil, title: "Automation", detail: "Read mail, create drafts") {
-                Button("Open") { model.openAutomationSettings() }.accessibilityLabel("Open Automation settings")
-            }
-            Row(state: nil, title: "Accessibility", detail: "Reply and edit drafts") {
-                Button("Open") { model.openAccessibilitySettings() }.accessibilityLabel("Open Accessibility settings")
-            }
-        }
-    }
-
     private var footer: some View {
         HStack {
             Toggle("Launch at login", isOn: Binding(
@@ -128,6 +127,20 @@ struct ContentView: View {
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
     }
+}
+
+extension View {
+    /// Gruppe wie in den Systemeinstellungen: etwas deckender als das Glas darunter
+    func card() -> some View {
+        padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.5)))
+    }
+}
+
+extension Color {
+    /// Hilfstext und Beschriftungen. Kräftiger als .secondary, das in dieser Größe zu blass ist.
+    static let hint = Color.primary.opacity(0.8)
 }
 
 /// Eine Zeile: Statussymbol, Name, Aktion rechts
@@ -144,7 +157,7 @@ struct Row<Action: View>: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout).fixedSize(horizontal: false, vertical: true)
-                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if let detail { Text(detail).font(.caption).foregroundStyle(Color.hint) }
             }
             Spacer()
             action

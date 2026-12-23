@@ -17,15 +17,23 @@ final class DataBox: @unchecked Sendable {
 
 enum Shell {
     /// Fuehrt ein Programm synchron aus (nur aus Hintergrund-Tasks aufrufen).
-    static func run(_ launchPath: String, _ args: [String], timeout: TimeInterval = 60) -> ShellResult {
+    static func run(_ launchPath: String, _ args: [String], timeout: TimeInterval = 60, input: String? = nil) -> ShellResult {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: launchPath)
         p.arguments = args
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
+        let stdin = input.map { _ in Pipe() }
+        if let stdin { p.standardInput = stdin }
         do { try p.run() } catch {
             return ShellResult(status: -1, stdout: "", stderr: error.localizedDescription)
+        }
+        if let stdin, let input {
+            // Beendet sich das Programm vor dem Lesen, darf das die App nicht mitreißen (SIGPIPE)
+            _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            try? stdin.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+            try? stdin.fileHandleForWriting.close()
         }
         // Ausgabe parallel lesen, damit volle Pipes den Prozess nicht blockieren
         let outBox = DataBox(), errBox = DataBox()

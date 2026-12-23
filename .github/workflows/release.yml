@@ -5,13 +5,25 @@ on:
   push:
     tags: ["v*"]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
 
 jobs:
+  # IMAP and SMTP against a real mail server (Dovecot)
+  imap:
+    runs-on: ubuntu-24.04 # Dovecot 2.3; 2.4 needs a different config format
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y dovecot-imapd && sudo systemctl disable --now dovecot.socket dovecot.service || true
+      - run: sudo "$(which node)" --test --test-force-exit tests/*.test.js
+
+  # Macs are scarce at GitHub and jobs get cancelled when none is free. On pull requests only with the label "mac-build".
   build:
-    runs-on: macos-latest
+    needs: imap
+    if: github.ref_type == 'tag' || github.event.label.name == 'mac-build'
+    runs-on: macos-26-intel # same Xcode as macos-latest, but Apple silicon runners are often not available
     permissions:
       contents: write
     steps:
@@ -26,20 +38,22 @@ jobs:
           fi
 
       - name: Test
-        run: node --check server/index.js && MenuBarApp/test.sh
+        run: node --test tests/mime.test.js && MenuBarApp/test.sh
 
       - name: Build
         run: |
           MenuBarApp/build.sh
+          MenuBarApp/make-dmg.sh
           ditto -c -k --norsrc --keepParent MenuBarApp/build/MailBridge.app MailBridge.zip
           ditto -c -k --norsrc MenuBarApp/build/MailBridge.app/Contents/Resources/mcp MailBridge.mcpb
           mkdir check && ditto -x -k MailBridge.zip check && codesign --verify --strict --deep check/MailBridge.app
+          lipo check/MailBridge.app/Contents/MacOS/MailBridge -verify_arch arm64 x86_64
 
       - name: Publish release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" MailBridge.zip MailBridge.mcpb --verify-tag --title "MailBridge ${GITHUB_REF_NAME#v}" --generate-notes --notes "**New here?** Download \`MailBridge.zip\`, unzip it and move MailBridge to your Applications folder. MailBridge is not notarized by Apple, so macOS blocks the first launch: open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once.
+          gh release create "$GITHUB_REF_NAME" MenuBarApp/build/MailBridge.dmg MailBridge.zip MailBridge.mcpb --verify-tag --title "MailBridge ${GITHUB_REF_NAME#v}" --generate-notes --notes "**New here?** Download \`MailBridge.dmg\`, open it and drag MailBridge to Applications. (\`MailBridge.zip\` is for the built-in updater.) MailBridge is not notarized by Apple, so macOS blocks the first launch: open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once.
 
-          **Already using MailBridge?** Click Update in the menu bar app."
+          **Already using MailBridge?** Click Update in the menu bar app. **Coming from 1.x:** version 2 no longer works through the Mail app. Click Set Up… under Mail accounts once for every account, see the README."

@@ -6,20 +6,25 @@ enum CheckState: Sendable {
     case ok, warning, error, unknown
 }
 
-struct Check: Sendable {
-    var state: CheckState
-    var text: String
-}
-
 struct InstalledExtension {
     let version: String
     let folder: URL
 }
 
+/// Eingaben beim Einrichten eines IMAP-Kontos. Liegt im Modell, damit nichts verloren geht, wenn das Fenster zugeht,
+/// etwa um im Browser ein App-Passwort zu holen.
+struct AccountForm {
+    var candidates: [ImapAccount] = []
+    var account = ImapAccount()
+    var password = ""
+    var showsServers = false
+    /// Kennung des bearbeiteten Kontos, nil bei einem neuen
+    var original: String?
+}
+
 /// Zustand und Aktionen der Menüleisten-App.
 @MainActor
 final class SetupModel: ObservableObject {
-    @Published var mailCheck = Check(state: .unknown, text: "Not tested yet")
     @Published var busy = false
     @Published var message: String?
     @Published var launchAtLogin = false
@@ -29,8 +34,14 @@ final class SetupModel: ObservableObject {
     /// Version der alten Erweiterung (vor der Umbenennung), falls sie noch installiert ist
     @Published private(set) var legacyVersion: String?
     @Published private(set) var update: Updater.Release?
+    /// Meldung zu Prüfung und Update. Steht oben beim Knopf, alles andere (message) unten im Fenster.
+    @Published private(set) var updateNote: String?
     /// Installierte weitere KI-Programme und ob MailBridge dort eingetragen ist
     @Published private(set) var otherClients: [(client: AIClient, configured: Bool)] = []
+
+    @Published private(set) var imapAccounts: [ImapAccount] = []
+    @Published var showsAccountForm = false
+    @Published var form = AccountForm()
 
     let bundledVersion: String
 
@@ -55,13 +66,13 @@ final class SetupModel: ObservableObject {
 
     func checkForUpdates() {
         busy = true
-        message = nil
+        updateNote = "Checking for updates…"
         Task {
             do {
                 update = try await Updater.check(current: bundledVersion)
-                if update == nil { message = "MailBridge \(bundledVersion) is up to date." }
+                updateNote = update == nil ? "Version \(bundledVersion) is up to date" : nil
             } catch {
-                message = "Could not check for updates: \(error.localizedDescription)"
+                updateNote = "Could not check for updates: \(error.localizedDescription)"
             }
             busy = false
         }
@@ -70,7 +81,7 @@ final class SetupModel: ObservableObject {
     func installUpdate() {
         guard let update else { return }
         busy = true
-        message = "Downloading MailBridge \(update.version)…"
+        updateNote = "Downloading version \(update.version)…"
         let app = Bundle.main.bundleURL
         Task {
             do {
@@ -79,14 +90,19 @@ final class SetupModel: ObservableObject {
                 NSApplication.shared.terminate(nil)
             } catch {
                 busy = false
-                message = "Update failed: \(error.localizedDescription)"
+                updateNote = "Update failed: \(error.localizedDescription)"
             }
         }
     }
 
     // MARK: - Anzeige
 
-    var isReady: Bool { extensionCurrent || otherClients.contains { $0.configured } }
+    func clearMessages() {
+        message = nil
+        updateNote = nil
+    }
+
+    var isReady: Bool { !imapAccounts.isEmpty && (extensionCurrent || otherClients.contains { $0.configured }) }
 
     var extensionCurrent: Bool {
         installedExtension.map { Version.compare($0.version, bundledVersion) >= 0 } ?? false
@@ -98,6 +114,7 @@ final class SetupModel: ObservableObject {
         otherClients = AIClient.all.filter { c in
             c.executable != nil || c.bundleIDs.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
         }.map { ($0, $0.isConfigured()) }
+        do { imapAccounts = try AccountStore.load() } catch { message = "The saved IMAP accounts could not be read: \(error.localizedDescription)" }
         claudeInstalled = Self.claudeAppURL() != nil
         installedExtension = Self.findInstalledExtension()
         legacyVersion = Self.findInstalledExtension(Paths.legacyExtensionName)?.version
@@ -158,7 +175,7 @@ final class SetupModel: ObservableObject {
                     let node = try Self.requireNode()
                     try Self.copyServer()
                     try client.add(node: node, script: Paths.serverCopyEntry.path)
-                    text = "Added to \(client.name). Restart \(client.name), then allow it under Permissions."
+                    text = "Added to \(client.name). Restart \(client.name) to use it."
                 }
             } catch {
                 text = "\(client.name): \(error.localizedDescription)"
@@ -226,49 +243,122 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    // MARK: - Mail-Test
+    // MARK: - IMAP-Konten
 
-    /// Ruft das mitgelieferte JXA-Skript direkt auf. Prüft, ob Mail per Skript erreichbar ist;
-    /// macOS fragt dabei einmalig, ob diese App Mail steuern darf.
-    func testMail() {
-        guard let script = Paths.bundledScript else {
-            mailCheck = Check(state: .error, text: "Script is missing from the app")
-            return
-        }
+    /// Öffnet das Formular, vorausgefüllt mit den Konten aus Mail. Ohne Zugriff auf Mail bleibt es leer.
+    func addAccount() {
         busy = true
-        mailCheck = Check(state: .unknown, text: "Testing…")
+        message = nil
         Task.detached {
-            let r = Shell.run("/usr/bin/osascript", ["-l", "JavaScript", script.path, #"{"action":"list_accounts","args":{}}"#], timeout: 90)
-            let check = Self.parseMailTest(r)
+            let found = Self.accountsInMail()
             await MainActor.run {
                 self.busy = false
-                self.mailCheck = check
+                let known = Set(self.imapAccounts.map(\.id))
+                let candidates = found.filter { !known.contains($0.id) }
+                self.form = AccountForm(candidates: candidates, account: candidates.first ?? ImapAccount())
+                self.showsAccountForm = true
             }
         }
     }
 
-    nonisolated static func parseMailTest(_ r: ShellResult) -> Check {
-        if !r.ok {
-            if r.stderr.contains("-1743") || r.stderr.lowercased().contains("not authorized") {
-                return Check(state: .error, text: "Access denied. Allow MailBridge > Mail under Automation.")
-            }
-            return Check(state: .error, text: "Error: \(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))")
-        }
-        guard let data = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return Check(state: .error, text: "Unexpected response from Mail")
-        }
-        guard obj["ok"] as? Bool == true, let accounts = obj["data"] as? [[String: Any]] else {
-            return Check(state: .error, text: "Mail: \(obj["error"] as? String ?? "unknown error")")
-        }
-        if accounts.isEmpty { return Check(state: .warning, text: "Connected, but no accounts set up") }
-        return Check(state: .ok, text: accounts.count == 1 ? "1 account connected" : "\(accounts.count) accounts connected")
+    func editAccount(_ account: ImapAccount) {
+        message = nil
+        form = AccountForm(account: account, original: account.id)
+        showsAccountForm = true
     }
 
-    // MARK: - Systemeinstellungen, Anmeldung
+    func closeForm() {
+        form = AccountForm()
+        showsAccountForm = false
+        message = nil
+    }
 
-    func openAutomationSettings() { NSWorkspace.shared.open(Paths.automationPane) }
-    func openAccessibilitySettings() { NSWorkspace.shared.open(Paths.accessibilityPane) }
+    /// Erst anmelden, dann speichern: Ein gespeichertes Konto funktioniert auch
+    func saveAccount() {
+        var account = form.account
+        // Bei einem selbst eingetippten Konto fehlen noch Benutzername und Ports. Das Ergänzte bleibt aus dem Formular heraus,
+        // sonst behielte es die alte Adresse, wenn der Nutzer einen Tippfehler darin verbessert.
+        if !account.isICloud || account.imap.username.isEmpty || account.imap.host.isEmpty { account = account.completed() }
+        if let problem = account.problem {
+            form.showsServers = true
+            message = problem
+            return
+        }
+        let typed = form.password.trimmingCharacters(in: .whitespacesAndNewlines), original = form.original
+        if typed.isEmpty && original == nil { message = "Enter the password."; return }
+        if original != account.id, imapAccounts.contains(where: { $0.id == account.id }) { message = "This account is already set up."; return }
+        busy = true
+        message = "Signing in…"
+        Task.detached { [account] in
+            let result = Result {
+                guard let password = typed.isEmpty ? Keychain.read(email: account.email) : typed else {
+                    throw SetupError("Enter the password again.")
+                }
+                try LoginTest.run(account, password: password)
+                if !typed.isEmpty { try Keychain.save(password, email: account.email) }
+                var all = try AccountStore.loadForChange()
+                if let i = all.firstIndex(where: { $0.id == original ?? account.id }) { all[i] = account } else { all.append(account) }
+                try AccountStore.save(all)
+            }
+            await MainActor.run {
+                self.busy = false
+                switch result {
+                case .success:
+                    self.closeForm()
+                    self.message = "\(account.name) is set up. Your AI app uses it right away."
+                    self.refresh()
+                case .failure(let error):
+                    self.form.showsServers = true
+                    self.message = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func removeAccount(_ account: ImapAccount) {
+        do {
+            try AccountStore.save(try AccountStore.loadForChange().filter { $0.id != account.id })
+            message = "\(account.name) was removed from MailBridge. The account in Mail stays as it is."
+            Task.detached {
+                guard !Keychain.delete(email: account.email) else { return }
+                await MainActor.run {
+                    self.message = "\(account.name) was removed, but its password is still in the keychain. " +
+                        "Delete the entry “MailBridge (\(account.id))” in Keychain Access."
+                }
+            }
+        } catch {
+            message = "Could not remove the account: \(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    /// Das erste Konto ist der Absender, wenn keiner angegeben ist
+    func makeDefault(_ account: ImapAccount) {
+        do {
+            try AccountStore.save([account] + AccountStore.loadForChange().filter { $0.id != account.id })
+        } catch {
+            message = "Could not save: \(error.localizedDescription)"
+        }
+        refresh()
+    }
+
+    /// Einziger Zugriff auf die Mail-App: Name und Serverdaten der Konten, keine Mails und keine Passwörter
+    private nonisolated static let accountScript = #"""
+        function get(f, other) { try { const v = f(); return v === null || v === undefined ? other : v; } catch (e) { return other; } }
+        const server = s => ({ host: get(() => s.serverName(), ''), port: get(() => s.port(), 0), username: get(() => s.userName(), '') });
+        JSON.stringify(Application('Mail').accounts()
+          .filter(a => get(() => a.enabled(), true) && !/pop/i.test(String(get(() => a.accountType(), ''))))
+          .map(a => ({ name: get(() => a.name(), ''), email: String(get(() => a.emailAddresses()[0], '')), sender: get(() => a.fullName(), ''),
+            imap: server(a), smtp: server(get(() => a.deliveryAccount(), null)) }))
+          .filter(a => a.email));
+        """#
+
+    nonisolated static func accountsInMail() -> [ImapAccount] {
+        let r = Shell.run("/usr/bin/osascript", ["-l", "JavaScript", "-e", Self.accountScript], timeout: 60)
+        return ((try? JSONDecoder().decode([ImapAccount].self, from: Data(r.stdout.utf8))) ?? []).map { $0.completed() }
+    }
+
+    // MARK: - Anmeldung
 
     func setLaunchAtLogin(_ on: Bool) {
         do {
