@@ -23,7 +23,7 @@ jobs:
   build:
     needs: imap
     if: github.ref_type == 'tag' || github.event.label.name == 'mac-build'
-    runs-on: macos-latest
+    runs-on: macos-26-intel # same Xcode as macos-latest, but Apple silicon runners are often not available
     permissions:
       contents: write
     steps:
@@ -47,6 +47,7 @@ jobs:
           ditto -c -k --norsrc --keepParent MenuBarApp/build/MailBridge.app MailBridge.zip
           ditto -c -k --norsrc MenuBarApp/build/MailBridge.app/Contents/Resources/mcp MailBridge.mcpb
           mkdir check && ditto -x -k MailBridge.zip check && codesign --verify --strict --deep check/MailBridge.app
+          lipo check/MailBridge.app/Contents/MacOS/MailBridge -verify_arch arm64 x86_64
 
       - name: Publish release
         if: github.ref_type == 'tag'
