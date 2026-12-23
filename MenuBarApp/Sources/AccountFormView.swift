@@ -45,12 +45,15 @@ struct AccountFormView: View {
             }
             field("Your name", text: account.sender)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Signature").font(.caption).foregroundStyle(Color.hint)
+                Text("Signature (optional)").font(.caption).foregroundStyle(Color.hint)
                 TextEditor(text: Binding(get: { model.form.account.signature ?? "" }, set: { model.form.account.signature = $0 }))
                     .font(.callout)
                     .frame(height: 54)
                     .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.3)))
                     .accessibilityLabel("Signature")
+                Text("Plain text. Mail does not share its own signatures with other apps. You can add this later.")
+                    .font(.caption).foregroundStyle(Color.hint)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             DisclosureGroup("Server settings", isExpanded: $model.form.showsServers) {
                 VStack(alignment: .leading, spacing: 10) {
