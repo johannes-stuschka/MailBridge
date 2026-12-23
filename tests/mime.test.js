@@ -7,6 +7,7 @@ const net = require('node:net');
 const mime = require('../server/mime');
 const html = require('../server/html');
 const { stripInvisible } = require('../server/text');
+const { preview } = require('../server/confirm');
 const { Imap, upgrade, parseResponse, encodeMailbox, decodeMailbox } = require('../server/imap');
 
 const mail = (...lines) => mime.parse(Buffer.from(lines.join('\r\n'), 'latin1'));
@@ -55,6 +56,14 @@ test('html to text', () => {
 test('joined emojis stay whole, hidden characters go', () => {
   for (const s of ['👩\u200D💻', '👩🏽\u200D🚀', '❤️\u200D🔥', '👨\u200D👩\u200D👧']) assert.strictEqual(stripInvisible(s), s);
   assert.strictEqual(stripInvisible('a\u200Db👩\u200D\u200D\u200Bc\u200D💻'), 'ab👩c💻');
+});
+
+test('send preview is complete or refused', () => {
+  const mail = { from: 'a@b.de', to: ['c@d.de'], cc: [], bcc: [], subject: 'S', text: 'Hallo  \u200BWelt\r\n\n\n\nEnde', attachments: 1 };
+  assert.match(preview(mail), /⚠ 1 invisible control characters in the text\n⚠ 1 attachment\n\nFrom: a@b.de\nTo: c@d.de\nSubject: S\n\n--- Text \(complete, 16 characters\) ---\nHallo Welt\n\nEnde$/);
+  assert.throws(() => preview(Object.assign({}, mail, { text: 'x'.repeat(1501) })), /too long/);
+  assert.throws(() => preview(Object.assign({}, mail, { text: 'x\n'.repeat(36) })), /too long/);
+  assert.throws(() => preview(Object.assign({}, mail, { to: Array(31).fill('c@d.de') })), /More than 30/);
 });
 
 test('missing end tags', () => {

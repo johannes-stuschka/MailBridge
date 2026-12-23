@@ -10,7 +10,7 @@ struct AccountFormView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(isNew ? "Set up IMAP account" : model.form.account.name).font(.subheadline.bold())
+            Text(isNew ? "Set up mail account" : model.form.account.name).font(.subheadline.bold())
             if isNew, !model.form.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Account").font(.caption).foregroundStyle(Color.hint)

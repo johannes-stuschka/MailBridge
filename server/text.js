@@ -1,6 +1,6 @@
 'use strict';
 
-// Text aufraeumen. mail.jxa.js hat eigene Fassungen davon, weil osascript keine Module laden kann.
+// Text aufraeumen
 
 // Unsichtbare/Steuerzeichen, mit denen sich Text verstecken oder umdrehen laesst, dazu Unicode-Tags ("ASCII smuggling")
 // Ausnahme: das Bindezeichen U+200D zwischen zwei Emojis (Frau + Laptop = Programmiererin)

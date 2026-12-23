@@ -152,16 +152,14 @@ async function start(extraDovecot) {
   fs.mkdirSync(settings, { recursive: true });
   const configure = (accounts, language) => fs.writeFileSync(settings + '/accounts.json', JSON.stringify({ language: language || 'de', accounts }));
 
-  // osascript: schreibt Aufrufe mit und antwortet aus osa.json ({ aktion: daten | { error } | { hang } })
+  // osascript: schreibt die Anfrage mit und antwortet mit dem Inhalt von answer.json
   fs.mkdirSync(dir + '/bin');
   fs.writeFileSync(dir + '/bin/osascript', `#!${process.execPath}
 const fs = require('fs');
 if (process.argv.length > 5) throw new Error('requests must not appear in the process list');
 const req = JSON.parse(fs.readFileSync(0, 'utf8'));
 fs.appendFileSync('${dir}/osa.log', JSON.stringify(req) + '\\n');
-const a = JSON.parse(fs.readFileSync('${dir}/osa.json'))[req.action];
-if (a && a.hang) setTimeout(() => {}, 60000);
-else console.log(JSON.stringify(a === undefined ? { ok: false, error: 'unexpected ' + req.action } : a.error ? { ok: false, error: a.error } : { ok: true, data: a }));
+console.log(fs.readFileSync('${dir}/answer.json', 'utf8'));
 `);
   fs.writeFileSync(dir + '/bin/security', `#!/bin/sh
 [ "$1" = find-generic-password ] && [ "$3" = de.stuschka.mailbridge ] || exit 44
@@ -169,11 +167,10 @@ cat "${dir}/secret"
 `);
   fs.writeFileSync(dir + '/secret', 'b64:' + Buffer.from(PASSWORD).toString('base64') + '\n');
   ['osascript', 'security'].forEach(f => fs.chmodSync(dir + '/bin/' + f, 0o755));
-  const osa = answers => fs.writeFileSync(dir + '/osa.json', JSON.stringify(Object.assign({ open_titles: [], sync_account: true }, answers)));
-  osa({});
+  const answer = a => fs.writeFileSync(dir + '/answer.json', JSON.stringify(a));
 
   const child = spawn(process.execPath, [path.join(__dirname, '../server/index.js')], {
-    env: { PATH: dir + '/bin:' + process.env.PATH, HOME: dir, NODE_EXTRA_CA_CERTS: dir + '/ca.pem', TZ: 'Europe/Berlin', MAILBRIDGE_MAIL_WAIT: 3000 }, stdio: ['pipe', 'pipe', 'inherit']
+    env: { PATH: dir + '/bin:' + process.env.PATH, HOME: dir, NODE_EXTRA_CA_CERTS: dir + '/ca.pem', TZ: 'Europe/Berlin' }, stdio: ['pipe', 'pipe', 'inherit']
   });
   const waiting = new Map();
   let n = 0;
@@ -183,8 +180,9 @@ cat "${dir}/secret"
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n');
   });
   return {
-    dir, mailer, configure, osa, rpc, child,
-    osaCalls: () => fs.existsSync(dir + '/osa.log') ? fs.readFileSync(dir + '/osa.log', 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [],
+    dir, mailer, configure, answer, rpc, child,
+    // Alle Anfragen an den Bestaetigungsdialog
+    dialogs: () => fs.existsSync(dir + '/osa.log') ? fs.readFileSync(dir + '/osa.log', 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [],
     async call(name, args) {
       const { result } = await rpc('tools/call', { name, arguments: args || {} });
       if (result.isError) throw new Error(result.content[0].text);

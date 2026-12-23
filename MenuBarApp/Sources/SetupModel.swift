@@ -6,11 +6,6 @@ enum CheckState: Sendable {
     case ok, warning, error, unknown
 }
 
-struct Check: Sendable {
-    var state: CheckState
-    var text: String
-}
-
 struct InstalledExtension {
     let version: String
     let folder: URL
@@ -30,7 +25,6 @@ struct AccountForm {
 /// Zustand und Aktionen der Menüleisten-App.
 @MainActor
 final class SetupModel: ObservableObject {
-    @Published var mailCheck = Check(state: .unknown, text: "Not tested yet")
     @Published var busy = false
     @Published var message: String?
     @Published var launchAtLogin = false
@@ -108,7 +102,7 @@ final class SetupModel: ObservableObject {
         updateNote = nil
     }
 
-    var isReady: Bool { extensionCurrent || otherClients.contains { $0.configured } }
+    var isReady: Bool { !imapAccounts.isEmpty && (extensionCurrent || otherClients.contains { $0.configured }) }
 
     var extensionCurrent: Bool {
         installedExtension.map { Version.compare($0.version, bundledVersion) >= 0 } ?? false
@@ -181,7 +175,7 @@ final class SetupModel: ObservableObject {
                     let node = try Self.requireNode()
                     try Self.copyServer()
                     try client.add(node: node, script: Paths.serverCopyEntry.path)
-                    text = "Added to \(client.name). Restart \(client.name), then allow it under Permissions."
+                    text = "Added to \(client.name). Restart \(client.name) to use it."
                 }
             } catch {
                 text = "\(client.name): \(error.localizedDescription)"
@@ -247,45 +241,6 @@ final class SetupModel: ObservableObject {
                 }
             }
         }
-    }
-
-    // MARK: - Mail-Test
-
-    /// Ruft das mitgelieferte JXA-Skript direkt auf. Prüft, ob Mail per Skript erreichbar ist;
-    /// macOS fragt dabei einmalig, ob diese App Mail steuern darf.
-    func testMail() {
-        guard let script = Paths.bundledScript else {
-            mailCheck = Check(state: .error, text: "Script is missing from the app")
-            return
-        }
-        busy = true
-        mailCheck = Check(state: .unknown, text: "Testing…")
-        Task.detached {
-            let r = Shell.run("/usr/bin/osascript", ["-l", "JavaScript", script.path, #"{"action":"list_accounts","args":{}}"#], timeout: 90)
-            let check = Self.parseMailTest(r)
-            await MainActor.run {
-                self.busy = false
-                self.mailCheck = check
-            }
-        }
-    }
-
-    nonisolated static func parseMailTest(_ r: ShellResult) -> Check {
-        if !r.ok {
-            if r.stderr.contains("-1743") || r.stderr.lowercased().contains("not authorized") {
-                return Check(state: .error, text: "Access denied. Allow MailBridge > Mail under Automation.")
-            }
-            return Check(state: .error, text: "Error: \(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))")
-        }
-        guard let data = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return Check(state: .error, text: "Unexpected response from Mail")
-        }
-        guard obj["ok"] as? Bool == true, let accounts = obj["data"] as? [[String: Any]] else {
-            return Check(state: .error, text: "Mail: \(obj["error"] as? String ?? "unknown error")")
-        }
-        if accounts.isEmpty { return Check(state: .warning, text: "Connected, but no accounts set up") }
-        return Check(state: .ok, text: accounts.count == 1 ? "1 account connected" : "\(accounts.count) accounts connected")
     }
 
     // MARK: - IMAP-Konten
@@ -387,17 +342,23 @@ final class SetupModel: ObservableObject {
         refresh()
     }
 
+    /// Einziger Zugriff auf die Mail-App: Name und Serverdaten der Konten, keine Mails und keine Passwörter
+    private nonisolated static let accountScript = #"""
+        function get(f, other) { try { const v = f(); return v === null || v === undefined ? other : v; } catch (e) { return other; } }
+        const server = s => ({ host: get(() => s.serverName(), ''), port: get(() => s.port(), 0), username: get(() => s.userName(), '') });
+        JSON.stringify(Application('Mail').accounts()
+          .filter(a => get(() => a.enabled(), true) && !/pop/i.test(String(get(() => a.accountType(), ''))))
+          .map(a => ({ name: get(() => a.name(), ''), email: String(get(() => a.emailAddresses()[0], '')), sender: get(() => a.fullName(), ''),
+            imap: server(a), smtp: server(get(() => a.deliveryAccount(), null)) }))
+          .filter(a => a.email));
+        """#
+
     nonisolated static func accountsInMail() -> [ImapAccount] {
-        struct Answer: Decodable { let data: [ImapAccount]? }
-        guard let script = Paths.bundledScript else { return [] }
-        let r = Shell.run("/usr/bin/osascript", ["-l", "JavaScript", script.path, #"{"action":"account_settings","args":{}}"#], timeout: 60)
-        return ((try? JSONDecoder().decode(Answer.self, from: Data(r.stdout.utf8)))?.data ?? []).map { $0.completed() }
+        let r = Shell.run("/usr/bin/osascript", ["-l", "JavaScript", "-e", Self.accountScript], timeout: 60)
+        return ((try? JSONDecoder().decode([ImapAccount].self, from: Data(r.stdout.utf8))) ?? []).map { $0.completed() }
     }
 
-    // MARK: - Systemeinstellungen, Anmeldung
-
-    func openAutomationSettings() { NSWorkspace.shared.open(Paths.automationPane) }
-    func openAccessibilitySettings() { NSWorkspace.shared.open(Paths.accessibilityPane) }
+    // MARK: - Anmeldung
 
     func setLaunchAtLogin(_ on: Bool) {
         do {

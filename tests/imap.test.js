@@ -54,10 +54,16 @@ test.after(async () => {
   assert.strictEqual((await last).total, 0, 'a running call must still be answered');
 });
 
-test('lists accounts of both kinds without duplicates', async () => {
-  env.osa({ list_accounts: [{ name: 'Privat', email_addresses: ['A@example.com'], enabled: true }, { name: 'Alt', email_addresses: ['alt@example.com'], enabled: true }] });
-  const list = await env.call('mail_list_accounts');
-  assert.deepStrictEqual(list.map(a => [a.name, a.connection]), [['Privat', 'imap'], ['Firma', 'imap'], ['Alt', 'mail_app']]);
+test('without an account every tool says where to set one up', async () => {
+  env.configure([]);
+  for (const [name, args] of [['mail_list_accounts', {}], ['mail_list_messages', {}], ['mail_list_drafts', {}], ['mail_create_draft', { to: ['x@example.net'], subject: 'S', body: 'T' }]]) {
+    await assert.rejects(env.call(name, args), /No mail account is set up.*Set Up…/);
+  }
+  env.configure([A, B]);
+  assert.deepStrictEqual(await env.call('mail_list_accounts'), [{ name: 'Privat', email: 'a@example.com', default_sender: true }, { name: 'Firma', email: 'b@example.org', default_sender: false }]);
+  await assert.rejects(env.call('mail_list_messages', { account: 'Alt' }), /"Alt" is not set up in MailBridge. Available: Privat, Firma/);
+  await assert.rejects(env.call('mail_list_messages', { mailbox: 'Entwürfe' }), /requires "account"/);
+  await assert.rejects(env.call('mail_get_message', { id: 5 }), /get the current one from the list/);
 });
 
 test('mailboxes, list, search, read', async () => {
@@ -65,11 +71,9 @@ test('mailboxes, list, search, read', async () => {
   assert.deepStrictEqual(boxes.find(b => b.mailbox === 'INBOX'), { account: 'Privat', mailbox: 'INBOX', unread: 1 });
   assert.ok(boxes.some(b => b.mailbox === 'Entwürfe'));
 
-  env.osa({ list_messages: { total: 1, offset: 0, messages: [{ id: 5, subject: 'aus Mail', date_received: '2020-01-01T00:00:00.000Z' }] } });
   const all = await env.call('mail_list_messages', {});
-  assert.deepStrictEqual([all.total, all.messages.map(m => m.subject)], [2, ['Angebot für März', 'aus Mail']]);
+  assert.deepStrictEqual([all.total, all.messages.map(m => m.subject)], [1, ['Angebot für März']]);
   assert.strictEqual(all.messages[0].sender, 'Müller, Eva <eva@example.net>');
-  assert.deepStrictEqual(env.osaCalls().pop().args.skip_addresses, ['a@example.com', 'b@example.org']);
 
   for (const q of [{ query: 'MÄRZ' }, { query: 'eva', field: 'sender' }, { query: 'angebot', field: 'subject' }]) {
     assert.strictEqual((await env.call('mail_search', Object.assign({ account: 'Privat' }, q))).total_matches, 1, q.query);
@@ -83,22 +87,14 @@ test('mailboxes, list, search, read', async () => {
   assert.strictEqual((await env.call('mail_list_messages', { account: 'Privat', unread_only: true })).total, 1, 'reading must not mark as read');
 });
 
-test('a broken account or Mail app does not hide the others', async () => {
+test('a broken account does not hide the others', async () => {
   env.configure([A, account('b@example.org', 'Firma', [1, 1])]);
-  env.osa({ list_messages: { error: 'no permission' } });
   const r = await env.call('mail_list_messages', {});
   assert.strictEqual(r.messages.length, 1);
-  assert.strictEqual(r.warnings.length, 2);
+  assert.strictEqual(r.warnings.length, 1);
+  await assert.rejects(env.call('mail_list_messages', { account: 'Firma' }), /^Error: Firma: localhost refused/);
   env.configure([A, B]);
-  await assert.rejects(env.call('mail_get_message', { id: 5, account: 'Privat' }), /outdated/);
   await assert.rejects(env.call('mail_get_message', { id: 'imap:a@example.com:1:1:INBOX' }), /no longer exists/);
-});
-
-test('a hanging Mail app does not hold back IMAP accounts for long', async () => {
-  env.osa({ list_messages: { hang: true } });
-  const r = await env.call('mail_list_messages', {});
-  assert.strictEqual(r.messages.length, 1);
-  assert.match(r.warnings[0], /timed out/);
 });
 
 test('untrusted certificates are rejected, even if Node is told to accept them', () => {
@@ -133,9 +129,7 @@ test('reply addresses chosen by the sender are always named', async () => {
   assert.deepStrictEqual(await reply('a@example.com', 'kunde@example.net'), [['kunde@example.net'], 'Reply goes to Reply-To kunde@example.net, NOT to the sender a@example.com.']);
 });
 
-test('reply keeps history, images and threading and needs no window', async () => {
-  env.osa({});
-  const before = env.osaCalls().length;
+test('reply keeps history, images and threading', async () => {
   const [msg] = (await env.call('mail_list_messages', { account: 'Privat' })).messages;
   const r = await env.call('mail_create_draft', { reply_to_id: msg.id, reply_all: true, body: 'Hallo Eva,\n\npasst <so> & gut.' });
   assert.deepStrictEqual([r.subject, r.to, r.cc], ['Re: Angebot für März', ['eva@example.net'], ['kollege@example.net', 'chef@example.net']]);
@@ -143,15 +137,15 @@ test('reply keeps history, images and threading and needs no window', async () =
   assert.ok(d.flags.includes('\\draft') && d.flags.includes('\\seen'));
   assert.match(d.raw, /^In-Reply-To: <orig@example.net>\r\nReferences: <first@example.net> <orig@example.net>\r$/m);
   assert.match(d.raw, /Content-ID: <logo@x>/);
+  assert.match(d.raw, /^X-Uniform-Type-Identifier: com.apple.mail-draft\r\nX-Universally-Unique-Identifier: [0-9A-F-]{36}\r$/m);
   assert.ok(d.raw.includes(PNG.slice(0, 76)) && !d.raw.includes('script') && !d.raw.includes('Bcc'));
   assert.ok(d.raw.split('\r\n').every(l => l.length <= 200 && /^[\x20-\x7e\t]*$/.test(l)));
 
   const m = await env.call('mail_get_message', { id: r.draft_id });
   assert.strictEqual(m.body, 'Hallo Eva,\n\npasst <so> & gut.\n\nViele Grüße\nJörg\n\n> Am 21.12.2026 um 10:00 schrieb Müller, Eva <eva@example.net>:\n>\n> Schöne Grüße');
-  assert.deepStrictEqual([...new Set(env.osaCalls().slice(before).map(c => c.action))].filter(a => a !== 'sync_account'), []);
 
   // Nur der eigene Text aendert sich, zweimal nacheinander
-  let u = await env.call('mail_update_draft', { saved_draft_id: r.draft_id, body: 'Neu 1' });
+  let u = await env.call('mail_update_draft', { draft_id: r.draft_id, body: 'Neu 1' });
   assert.deepStrictEqual([u.previous_text, u.signature_kept, u.quote_intact, u.warnings], ['Hallo Eva,\n\npasst <so> & gut.', true, true, []]);
   u = await env.call('mail_update_draft', { draft_id: u.draft_id, body: 'Davor', body_mode: 'prepend', cc: ['neu@example.net'], remove_recipients: ['CHEF@example.net'], subject: 'Änderung' });
   assert.deepStrictEqual([u.cc, u.recipients_added, u.recipients_removed], [['kollege@example.net', 'neu@example.net'], ['neu@example.net'], ['chef@example.net']]);
@@ -169,17 +163,11 @@ test('edits a draft written in Mail and touches nothing else', async () => {
   const put = body => direct.append(DRAFTS, '\\Draft', Buffer.from(MAIL_DRAFT(body)));
   await put('<html><body style="x"><div>Alt<div><br></div><div>Mehr</div><div><br id="lineBreakAtBeginningOfSignature"><b>Sig</b></div></div><div><br><blockquote type="cite"><div>Q</div></blockquote></div></body></html>');
   await direct.append(DRAFTS, '\\Draft \\Deleted', Buffer.from(MAIL_DRAFT('fremd')));
-  const list = await env.call('mail_list_drafts').catch(e => e);
-  assert.match(String(list.warnings), /Mail app/);
-  const draft = list.saved_drafts[0];
-  assert.deepStrictEqual([list.saved_drafts.length, draft.subject, draft.to], [1, 'Entwurf aus Mail', ['x@example.net']]);
-
-  env.osa({ open_titles: ['Posteingang', 'Entwurf aus Mail'] });
-  await assert.rejects(env.call('mail_update_draft', { saved_draft_id: draft.saved_draft_id, body: 'x' }), /open in Mail/);
-  env.osa({ open_titles: { error: 'denied' } });
-  const u = await env.call('mail_update_draft', { saved_draft_id: draft.saved_draft_id, body: 'Neu\nZeile' });
-  assert.match(u.warnings[0], /Could not check/);
-  assert.strictEqual(u.previous_text, 'Alt\n\nMehr');
+  const list = await env.call('mail_list_drafts');
+  const [draft] = list.drafts;
+  assert.deepStrictEqual([list.total, list.drafts.length, draft.subject, draft.to], [1, 1, 'Entwurf aus Mail', ['x@example.net']]);
+  const u = await env.call('mail_update_draft', { draft_id: draft.id, body: 'Neu\nZeile' });
+  assert.deepStrictEqual([u.previous_text, u.warnings], ['Alt\n\nMehr', []]);
   const rest = await raw(DRAFTS);
   assert.strictEqual(rest.length, 2, 'mails marked as deleted by others stay');
   const m = rest.find(x => !x.flags.includes('\\deleted')).raw;
@@ -188,22 +176,24 @@ test('edits a draft written in Mail and touches nothing else', async () => {
 });
 
 test('new draft: send only after confirmation, copy in Sent, Bcc stays private', async () => {
-  env.osa({ confirm_send: { confirmed: false, reason: 'nope' } });
+  env.answer({ confirmed: false, reason: 'nope' });
   let d = await env.call('mail_create_draft', { to: ['x@example.net'], bcc: ['geheim@example.net'], subject: 'Grüße', body: '.Punkt\nText', from: 'a@example.com' });
   assert.deepStrictEqual(await env.call('mail_send_draft', { draft_id: d.draft_id }), { sent: false, reason: 'nope' });
   d = await env.call('mail_update_draft', { draft_id: d.draft_id, body: '.Punkt\nNeu' });
   assert.strictEqual(env.mailer.mails.length, 0);
 
   env.mailer.behavior = 'reject';
-  env.osa({ confirm_send: { confirmed: true, reason: null } });
+  env.answer({ confirmed: true, reason: null });
   await assert.rejects(env.call('mail_send_draft', { draft_id: d.draft_id }), /geheim@example.net rejected.*Nothing was sent/);
   assert.strictEqual(env.mailer.mails.length, 0);
 
   env.mailer.behavior = 'ok';
   const s = await env.call('mail_send_draft', { draft_id: d.draft_id });
   assert.deepStrictEqual([s.sent, s.warnings], [true, []]);
-  const shown = env.osaCalls().filter(c => c.action === 'confirm_send').pop().args;
-  assert.deepStrictEqual([shown.text, shown.bcc, shown.from], ['.Punkt\nNeu\n\nViele Grüße\nJörg', ['geheim@example.net'], 'a@example.com']);
+  const shown = env.dialogs().pop();
+  assert.strictEqual(shown.message, 'Your AI app wants to send this email through MailBridge:\n\n⚠ Has Bcc recipients\n\nFrom: a@example.com\nTo: x@example.net\n' +
+    'Bcc: geheim@example.net\nSubject: Grüße\n\n--- Text (complete, 28 characters) ---\n.Punkt\nNeu\n\nViele Grüße\nJörg');
+  assert.strictEqual(shown.purpose, 'send an email to x@example.net');
   const [mail] = env.mailer.mails.splice(0);
   assert.deepStrictEqual(mail.to, ['x@example.net', 'geheim@example.net']);
   assert.ok(!/geheim|mail-draft/.test(mail.raw));
@@ -216,8 +206,8 @@ test('new draft: send only after confirmation, copy in Sent, Bcc stays private',
 
 test('STARTTLS account; unclear result blocks a second attempt', async () => {
   env.mailer.behavior = 'drop';
-  env.osa({ confirm_send: { confirmed: true, reason: null } });
-  const d = await env.call('mail_create_draft', { to: ['x@example.net'], subject: 'S', body: 'T', account: 'Firma' });
+  env.answer({ confirmed: true, reason: null });
+  const d = await env.call('mail_create_draft', { to: ['x@example.net'], subject: 'S', body: 'T', from: 'b@example.org' });
   assert.strictEqual(d.from, 'b@example.org');
   const s = await env.call('mail_send_draft', { draft_id: d.draft_id });
   assert.strictEqual(s.sent, null);

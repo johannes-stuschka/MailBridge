@@ -1,8 +1,9 @@
 'use strict';
 
-// Dieselben Aktionen wie mail.jxa.js, aber direkt auf dem Mailserver: ohne Fenster, Tastatur und Zwischenablage.
+// Alle Aktionen direkt auf dem Mailserver: ohne Fenster, Tastatur und Zwischenablage.
 // Geloescht wird nur die alte Fassung eines Entwurfs, nachdem die neue sicher abgelegt ist.
 
+const crypto = require('crypto');
 const { load, find, same, password, withImap, closeAll } = require('./accounts');
 const { astring } = require('./imap');
 const { sendMail } = require('./smtp');
@@ -94,7 +95,7 @@ async function fetchSummaries(c, acct, box, uids) {
 
 function listMessages(acct, args) {
   return withImap(acct, async c => {
-    const need = (args.offset || 0) + (args.limit || 20);
+    const need = args.offset + args.limit;
     const name = args.mailbox || 'INBOX';
     const box = await open(c, same(name, 'INBOX') ? findBox([], name) : findBox(await c.list(), name));
     const uids = await c.search(args.unread_only ? 'UNSEEN UNDELETED' : 'UNDELETED');
@@ -110,7 +111,7 @@ function search(acct, args) {
     const q = astring(oneLine(args.query));
     const cond = args.field === 'subject' ? ['SUBJECT ', q] : args.field === 'sender' ? ['FROM ', q] : ['OR SUBJECT ', q, ' FROM ', q];
     const uids = await c.search([Buffer.isBuffer(q) ? 'CHARSET UTF-8 UNDELETED ' : 'UNDELETED '].concat(cond));
-    const messages = await fetchSummaries(c, acct, box, uids.slice(-(args.limit || 20)));
+    const messages = await fetchSummaries(c, acct, box, uids.slice(-args.limit));
     return { total: uids.length, messages: messages.map(publicSummary) };
   });
 }
@@ -128,7 +129,7 @@ async function fetchById(c, ref, { write, partial } = {}) {
   const info = await get('FLAGS INTERNALDATE RFC822.SIZE');
   if (!info || !info.flags || info.flags.includes('\\deleted')) throw gone();
   const large = info.size > MAX_MAIL;
-  if (large && !partial) throw new Error('This mail is larger than 40 MB. Please edit it in Mail.');
+  if (large && !partial) throw new Error('This mail is larger than 40 MB. Please edit it in a mail app.');
   const m = await get(large ? 'BODY.PEEK[]<0.' + PARTIAL + '>' : 'BODY.PEEK[]');
   if (!m || !m.body || !m.body.length) throw gone();
   return { box, raw: m.body, flags: info.flags, date: info.date, large };
@@ -217,12 +218,13 @@ function draftHeaders(acct, h) {
     ['Message-ID', h.id],
     ['In-Reply-To', h.inReplyTo],
     ['References', h.references],
-    [DRAFT_HEADER, DRAFT_TYPE]
+    [DRAFT_HEADER, DRAFT_TYPE],
+    ['X-Universally-Unique-Identifier', crypto.randomUUID().toUpperCase()]
   ];
 }
 
 const addresses = list => list.map(a => a.address);
-const SAVED = 'Saved in the Drafts folder on the mail server, no Mail window was opened. Mail shows it after its next sync. ' +
+const SAVED = 'Saved in the Drafts folder on the mail server. Mail apps show it after their next sync. ' +
   'Nothing was sent. draft_id changes with every edit.';
 
 async function createDraft(acct, args) {
@@ -287,7 +289,7 @@ async function createReply(args) {
       from: acct.email, subject: h.subject, to: addresses(to), cc: addresses(cc), bcc: addresses(bcc),
       reply_warning: redirected.length ? 'Reply goes to Reply-To ' + redirected.join(', ') +
         (redirected.length < replyTo.length ? ' in addition to the sender ' : ', NOT to the sender ') + from + '.' : null,
-      warnings, note: SAVED + ' The user sends replies themselves in Mail.'
+      warnings, note: SAVED + ' The user sends replies themselves in their mail app.'
     };
   });
 }
@@ -296,12 +298,12 @@ function listDrafts(acct, args) {
   return withImap(acct, async c => {
     const box = await open(c, await specialBox(c, 'drafts'));
     const uids = await c.search('UNDELETED');
-    const found = await fetchSummaries(c, acct, box, uids.slice(-(args.limit || 30)));
+    const found = await fetchSummaries(c, acct, box, uids.slice(-args.limit));
     return {
       total: uids.length,
       messages: found.map(s => {
         const to = addresses(people(s._head, 'To')), date = iso(sentDate(s._head));
-        return Object.assign(publicSummary(s), { saved_draft_id: s.id, to, date_sent: date });
+        return Object.assign(publicSummary(s), { to, date_sent: date });
       })
     };
   });
@@ -323,10 +325,10 @@ function editPlain(text, own, mode, signature) {
 function editBody(acct, root, own, mode) {
   const shown = mime.displayed(root);
   const texts = new Map();
-  if (!shown.length) throw new Error('This draft has no text part that can be edited here. Please edit it in Mail.');
+  if (!shown.length) throw new Error('This draft has no text part that can be edited here. Please edit it in a mail app.');
   const first = shown[0];
   if (first.type === 'text/plain') {
-    if (shown.length > 1 && mode === 'replace') throw new Error('This draft has text around an attachment. Please edit it in Mail.');
+    if (shown.length > 1 && mode === 'replace') throw new Error('This draft has text around an attachment. Please edit it in a mail app.');
     const r = editPlain(mime.textOf(first), own, mode, acct.signature);
     texts.set(first, r.text);
     return Object.assign(r, { texts });
@@ -335,7 +337,7 @@ function editBody(acct, root, own, mode) {
   // Text hinter einem Anhang steht in einem weiteren Teil: ihn stillschweigend stehen zu lassen waere falsch
   if (mode === 'replace' && !r.hasQuote && !r.hasSignature) {
     const later = shown.slice(1).filter(n => n.type === 'text/html').map(n => { const h = mime.textOf(n), p = html.splitDraft(h, acct.signature); return html.htmlToText(h, p.start, p.ownEnd); });
-    if (later.some(t => t.trim())) throw new Error('This draft has text after an attachment. Please edit it in Mail.');
+    if (later.some(t => t.trim())) throw new Error('This draft has text after an attachment. Please edit it in a mail app.');
   }
   texts.set(first, r.html);
   // Die Textfassung daneben muss zum neuen HTML passen
@@ -344,20 +346,16 @@ function editBody(acct, root, own, mode) {
   return Object.assign(r, { texts });
 }
 
-// isOpen(subject): ist gerade ein Fenster mit diesem Entwurf in Mail offen? true | false | null (nicht feststellbar)
-async function updateDraft(id, args, isOpen) {
+async function updateDraft(id, args) {
   const ref = parseId(id);
   const acct = ref.acct;
   return withImap(acct, async c => {
     const drafts = await specialBox(c, 'drafts');
-    if (ref.mailbox !== drafts.name) throw new Error('This id is not a draft. Take saved_draft_id from mail_list_drafts.');
+    if (ref.mailbox !== drafts.name) throw new Error('This id is not a draft. Take the id from mail_list_drafts.');
     const old = await fetchById(c, ref, { write: true });
     const root = mime.parse(old.raw);
     const warnings = [];
     const before = headerText(root, 'Subject');
-    const windowOpen = await isOpen(before);
-    if (windowOpen) throw new Error('A window with the subject "' + before + '" is open in Mail. Nothing was changed. Ask the user to save and close it first.');
-    if (windowOpen === null) warnings.push('Could not check whether this draft is open in a Mail window.');
 
     const removed = [], remove = (args.remove_recipients || []).map(a => a.toLowerCase());
     const keep = name => people(root, name).filter(a => !remove.includes(a.address.toLowerCase()) || !removed.push(a.address));
@@ -408,14 +406,14 @@ async function updateDraft(id, args, isOpen) {
 async function sendDraft(id, confirm) {
   const ref = parseId(id);
   const acct = ref.acct;
-  if (!acct.smtp || !acct.smtp.host) throw new Error('No outgoing server is set up for ' + acct.email + '. Please send the draft in Mail.');
+  if (!acct.smtp || !acct.smtp.host) throw new Error('No outgoing server is set up for ' + acct.email + '. Please send the draft in a mail app.');
   const read = () => withImap(acct, c => fetchById(c, ref));
   const { raw, box } = await read();
   const root = mime.parse(raw);
   const to = addresses(people(root, 'To')), cc = addresses(people(root, 'Cc')), bcc = addresses(people(root, 'Bcc'));
   const all = unique(asPeople(to.concat(cc, bcc))).map(a => a.address);
   if (!all.length) throw new Error('The draft has no recipients.');
-  if (!all.every(validAddress)) throw new Error('The draft has an unsupported recipient address. Please send it in Mail.');
+  if (!all.every(validAddress)) throw new Error('The draft has an unsupported recipient address. Please send it in a mail app.');
   const subject = headerText(root, 'Subject');
 
   const answer = await confirm({ from: acct.email, to, cc, bcc, subject, text: mime.plainText(root), attachments: mime.attachments(root).length });
