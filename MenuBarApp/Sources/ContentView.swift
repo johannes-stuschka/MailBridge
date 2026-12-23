@@ -40,6 +40,8 @@ struct ContentView: View {
         .padding(14)
         .frame(width: 320)
         .background(MenuBarPin())
+        // Deckend: Durch das Glasmaterial der Menüleiste wird die Schrift je nach Fenster dahinter unlesbar
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { model.refresh() }
         .onDisappear { if !model.busy { model.message = nil } }
     }
@@ -48,7 +50,7 @@ struct ContentView: View {
         HStack(spacing: 8) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
             Text("MailBridge").font(.headline)
-            Text(model.bundledVersion).font(.caption).foregroundStyle(.secondary)
+            Text(model.bundledVersion).font(.caption).foregroundStyle(Color.hint)
             Spacer()
             if model.busy { ProgressView().controlSize(.small) }
             if model.update == nil {
@@ -64,9 +66,12 @@ struct ContentView: View {
             Text("Apps").font(.subheadline.bold())
             if model.claudeInstalled { claudeRow }
             if let old = model.legacyVersion, model.installedExtension != nil {
-                Text("Remove the old MailBridge \(old) in Claude: Settings > Extensions. Otherwise all tools show up twice.")
-                    .font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                    Text("Remove the old MailBridge \(old) in Claude: Settings > Extensions. Otherwise all tools show up twice.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption)
             }
             ForEach(model.otherClients, id: \.client.id) { item in
                 Row(state: item.configured ? .ok : .unknown, title: item.client.name) {
@@ -112,7 +117,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("IMAP accounts").font(.subheadline.bold())
             Text("Replies and drafts are saved directly on the mail server. You can keep using your Mac meanwhile.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Color.hint)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(model.imapAccounts) { account in
                 let isDefault = account == model.imapAccounts.first
@@ -137,7 +142,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Permissions").font(.subheadline.bold())
             Text("Turn on your AI app in both, then restart it.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Color.hint)
             Row(state: nil, title: "Automation", detail: "Read mail, create drafts") {
                 Button("Open") { model.openAutomationSettings() }.accessibilityLabel("Open Automation settings")
             }
@@ -161,6 +166,11 @@ struct ContentView: View {
     }
 }
 
+extension Color {
+    /// Hilfstext und Beschriftungen. Kräftiger als .secondary, das in dieser Größe zu blass ist.
+    static let hint = Color.primary.opacity(0.8)
+}
+
 /// Eine Zeile: Statussymbol, Name, Aktion rechts
 struct Row<Action: View>: View {
     let state: CheckState?
@@ -175,7 +185,7 @@ struct Row<Action: View>: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout).fixedSize(horizontal: false, vertical: true)
-                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if let detail { Text(detail).font(.caption).foregroundStyle(Color.hint) }
             }
             Spacer()
             action
