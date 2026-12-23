@@ -142,16 +142,27 @@ test('a slow download is not cut off, a silent server is', async () => {
 
 test('crafted mails cannot stall the server', () => {
   const n = 200000;
-  const evil = ['<a "'.repeat(n), '<a x="'.repeat(n), '<b>'.repeat(n) + '</i>'.repeat(n), '&nbsp;'.repeat(n) + 'x', '<blockquote><br>'.repeat(n) + 'x', '<!--'.repeat(n), '<'.repeat(n)];
+  const time = fn => { const start = Date.now(); fn(); return Date.now() - start; };
+  // Eine feste Grenze allein scheitert auf langsamen CI-Rechnern. Dort zaehlt, dass viermal so viel Text nicht viel mehr als viermal so lange dauert.
+  const fast = (label, run) => {
+    const ms = time(() => run(n));
+    if (ms < 5000) return;
+    const quarter = time(() => run(n / 4));
+    assert.ok(ms < quarter * 8, label + ' took ' + ms + ' ms, a quarter of it ' + quarter + ' ms');
+  };
+  const evil = [
+    k => '<a "'.repeat(k), k => '<a x="'.repeat(k), k => '<b>'.repeat(k) + '</i>'.repeat(k), k => '&nbsp;'.repeat(k) + 'x',
+    k => '<blockquote><br>'.repeat(k) + 'x', k => '<!--'.repeat(k), k => '<'.repeat(k),
+  ];
   for (const e of evil) {
-    const start = Date.now();
-    html.htmlToText(e);
-    html.quotable(e);
-    html.editDraft(e, 'x', 'replace', 'Sig');
-    assert.ok(Date.now() - start < 5000, e.slice(0, 20) + ' took ' + (Date.now() - start) + ' ms');
+    fast(e(1), k => {
+      html.htmlToText(e(k));
+      html.quotable(e(k));
+      html.editDraft(e(k), 'x', 'replace', 'Sig');
+    });
   }
-  const start = Date.now();
-  mime.plainText(mail('Content-Transfer-Encoding: quoted-printable', '', ' '.repeat(n) + 'x'));
-  mime.parse(Buffer.from('Content-Type: multipart/mixed; boundary=a\r\n\r\n' + '--a\r\n'.repeat(n)));
-  assert.ok(Date.now() - start < 5000);
+  fast('mime', k => {
+    mime.plainText(mail('Content-Transfer-Encoding: quoted-printable', '', ' '.repeat(k) + 'x'));
+    mime.parse(Buffer.from('Content-Type: multipart/mixed; boundary=a\r\n\r\n' + '--a\r\n'.repeat(k)));
+  });
 });
