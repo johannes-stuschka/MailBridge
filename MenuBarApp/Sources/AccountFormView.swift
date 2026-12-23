@@ -64,10 +64,9 @@ struct AccountFormView: View {
                     server("IMAP server", account.imap)
                     server("SMTP server (only for sending)", account.smtp)
                 }
-                // Die DisclosureGroup schneidet am Rand ab, die Feldrahmen brauchen etwas Luft
                 .padding(.top, 6)
-                .padding([.horizontal, .bottom], 3)
             }
+            .disclosureGroupStyle(FullRowDisclosure())
             .font(.callout)
             HStack {
                 Spacer()
@@ -101,6 +100,30 @@ struct AccountFormView: View {
                 }
                 TextField("\(label) user name", text: value.username, prompt: Text("User name")).labelsHidden()
             }
+        }
+    }
+}
+
+/// Klappt beim Klick auf die ganze Zeile auf. Beim Systemstil reagiert auf dem Mac nur der Pfeil.
+struct FullRowDisclosure: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { configuration.isExpanded.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.bold())
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .frame(width: 10)
+                        .accessibilityHidden(true)
+                    configuration.label
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            if configuration.isExpanded { configuration.content }
         }
     }
 }

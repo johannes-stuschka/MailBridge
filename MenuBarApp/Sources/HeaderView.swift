@@ -61,13 +61,16 @@ struct HeaderView: View {
     private var statusLine: some View {
         ViewThatFits(in: .horizontal) {
             Text(status).lineLimit(1)
-            HStack(spacing: 6) {
-                Text(status).lineLimit(1).truncationMode(.tail)
-                Button { showsDetails.toggle() } label: { Text(showsDetails ? "Close" : "Details").underline() }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.primary)
-                    .fixedSize()
+            // Die ganze Zeile ist der Knopf, nicht nur das kleine Wort am Ende
+            Button { showsDetails.toggle() } label: {
+                HStack(spacing: 6) {
+                    Text(status).lineLimit(1).truncationMode(.tail)
+                    Text(showsDetails ? "Close" : "Details").underline().foregroundStyle(.primary).fixedSize()
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
         .font(.caption)
         .foregroundStyle(Color.hint)
