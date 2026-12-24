@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Updates über GitHub-Releases. Ohne Apple-Entwicklerkonto gibt es keine Herausgeber-Signatur:
-/// shortcut: vertraut HTTPS und der SHA-256 von GitHub; wer das Repo übernimmt, kann Updates ausliefern. Mit eigenem Signaturschlüssel absichern, sobald viele Leute die App nutzen.
+/// Updates über GitHub-Releases.
+/// shortcut: vertraut HTTPS und der SHA-256 von GitHub und prüft nicht, wer die App signiert hat; wer das GitHub-Konto übernimmt, kann Updates ausliefern. Eine Prüfung der Team-ID hilft erst, wenn der Signaturschlüssel nicht mehr in GitHub Actions liegt.
 enum Updater {
     static let api = URL(string: "https://api.github.com/repos/johannes-stuschka/MailBridge/releases/latest")!
     static let releasePage = URL(string: "https://github.com/johannes-stuschka/MailBridge/releases/latest")!

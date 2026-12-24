@@ -92,7 +92,7 @@ enum AccountStore {
 }
 
 /// Passwörter im Schlüsselbund. Bewusst über /usr/bin/security: Der Server läuft in fremden Programmen und liest damit,
-/// und die App hat ohne Entwicklerkonto nach jedem Update eine neue Signatur. Beides führte sonst zu ständigen Nachfragen.
+/// und selbst gebaute Apps haben nach jedem Build eine neue Signatur. Beides führte sonst zu ständigen Nachfragen.
 enum Keychain {
     static let service = "de.stuschka.mailbridge"
     private static let tool = "/usr/bin/security"

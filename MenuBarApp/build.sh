@@ -32,8 +32,9 @@ cp -X AppIcon.icns "$APP/Contents/Resources/"
 cp -X "$ROOT/manifest.json" "$ROOT/icon.png" "$ROOT/LICENSE" "$ROOT/README.md" "$APP/Contents/Resources/mcp/"
 cp -RX "$ROOT/server" "$APP/Contents/Resources/mcp/server"
 
-# Ad-hoc-Signatur (lokal gebaut, kein Gatekeeper-Problem)
-codesign --force --deep --sign - "$APP"
+# Ohne SIGN_IDENTITY ad hoc signiert, das reicht nur auf dem eigenen Mac. Releases: SIGN_IDENTITY="Developer ID Application".
+# Die gehärtete Laufzeit verlangt Apple zum Notarisieren; damit die App Mail nach den Konten fragen darf, braucht sie das Entitlement.
+codesign --force --options runtime --timestamp --entitlements MailBridge.entitlements --sign "${SIGN_IDENTITY:--}" "$APP"
 rm -rf build
 mkdir build
 cp -R "$APP" build/
