@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "mailbridge",
   "display_name": "MailBridge",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "icon": "icon.png",
   "description": "Reads your mail over IMAP, creates drafts and replies (with full history) and edits drafts. Sends only after a confirmation dialog and Touch ID/password on your Mac.",
   "long_description": "Local MCP server without third-party dependencies. Works directly on the mail server, so replies and drafts need no window, no keyboard and no macOS permissions. Accounts are set up once in the MailBridge menu bar app (github.com/johannes-stuschka/MailBridge); their passwords stay in the macOS keychain. Never deletes or moves mail, it only replaces the old version of a draft it edits. It only sends a draft the tool created in the same session, after you confirm the full text in a dialog on your Mac and authenticate with Touch ID or your Mac password.",

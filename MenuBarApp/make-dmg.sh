@@ -25,5 +25,6 @@ codesign --verify --strict --deep "$MOUNT/MailBridge.app"
   || { echo "Im Disk-Image fehlt etwas"; exit 1; }
 hdiutil detach -quiet "$MOUNT"
 
+[[ -z "${SIGN_IDENTITY:-}" ]] || codesign --timestamp --sign "$SIGN_IDENTITY" "$WORK/MailBridge.dmg"
 mv -f "$WORK/MailBridge.dmg" "$DMG"
 echo "Fertig: $DMG"

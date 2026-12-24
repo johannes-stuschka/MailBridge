@@ -26,7 +26,7 @@ jobs:
     needs: imap
     if: github.ref_type == 'tag' || github.event.label.name == 'mac-build'
     runs-on: macos-26-intel # same Xcode as macos-latest, but Apple silicon runners are often not available
-    timeout-minutes: 15 # normally 2 to 5; without a limit a frozen machine blocks the release for hours
+    timeout-minutes: 60 # build 2 to 5, plus two checks by Apple of up to 20 each; without a limit a frozen machine blocks the release for hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,13 +43,49 @@ jobs:
       - name: Test
         run: node --test tests/mime.test.js && MenuBarApp/test.sh
 
+      # After the tests, so that they never see the secrets. Pull requests from forks get none and build with an ad hoc signature.
+      - name: Set up signing
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          if [[ -z "$DEVELOPER_ID_P12" ]]; then
+            [[ "$GITHUB_REF_TYPE" != tag ]] || { echo "The signing secrets are missing, see README.md"; exit 1; }
+            echo "::warning::No signing secrets, this build is not notarized"
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          base64 --decode <<< "$DEVELOPER_ID_P12" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$DEVELOPER_ID_P12_PASSWORD" -f pkcs12 -k "$KEYCHAIN" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          (umask 077; printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8")
+          {
+            echo "SIGN_IDENTITY=Developer ID Application"
+            echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+            echo "NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "NOTARY_ISSUER_ID=$NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+
       - name: Build
         run: |
           MenuBarApp/build.sh
+          # The app gets its own ticket before it is packed, so that it also opens without internet
+          [[ -z "${SIGN_IDENTITY:-}" ]] || MenuBarApp/notarize.sh MenuBarApp/build/MailBridge.app
           MenuBarApp/make-dmg.sh
+          [[ -z "${SIGN_IDENTITY:-}" ]] || MenuBarApp/notarize.sh MenuBarApp/build/MailBridge.dmg
           ditto -c -k --norsrc --keepParent MenuBarApp/build/MailBridge.app MailBridge.zip
           ditto -c -k --norsrc MenuBarApp/build/MailBridge.app/Contents/Resources/mcp MailBridge.mcpb
           mkdir check && ditto -x -k MailBridge.zip check && codesign --verify --strict --deep check/MailBridge.app
+          [[ -z "${SIGN_IDENTITY:-}" ]] || xcrun stapler validate check/MailBridge.app
           lipo check/MailBridge.app/Contents/MacOS/MailBridge -verify_arch arm64 x86_64
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -80,6 +116,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" files/MenuBarApp/build/MailBridge.dmg files/MailBridge.zip files/MailBridge.mcpb --verify-tag --title "MailBridge ${GITHUB_REF_NAME#v}" --generate-notes --notes "**New here?** Download \`MailBridge.dmg\`, open it and drag MailBridge to Applications. (\`MailBridge.zip\` is for the built-in updater.) MailBridge is not notarized by Apple, so macOS blocks the first launch: open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once.
+          gh release create "$GITHUB_REF_NAME" files/MenuBarApp/build/MailBridge.dmg files/MailBridge.zip files/MailBridge.mcpb --verify-tag --title "MailBridge ${GITHUB_REF_NAME#v}" --generate-notes --notes "**New here?** Download \`MailBridge.dmg\`, open it and drag MailBridge to Applications. (\`MailBridge.zip\` is for the built-in updater.)
 
           **Already using MailBridge?** Click Update in the menu bar app. **Coming from 1.x:** version 2 no longer works through the Mail app. Click Set Up… under Mail accounts once for every account, see the README."

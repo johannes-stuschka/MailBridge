@@ -9,7 +9,7 @@ The server runs locally and has no third-party dependencies. It talks to your ma
 ## Install
 
 1. Download [MailBridge.dmg](https://github.com/johannes-stuschka/MailBridge/releases/latest/download/MailBridge.dmg), open it and drag MailBridge to Applications.
-2. Open MailBridge from your Applications folder. MailBridge is not notarized by Apple, so macOS blocks the first launch. Open System Settings > Privacy & Security, scroll down and click **Open Anyway**. You only need to do this once. Only do it if you downloaded the file from this GitHub page.
+2. Open MailBridge from your Applications folder and confirm that you want to open it. The app is signed and notarized by Apple.
 3. Click the MailBridge icon in the menu bar, then **Set Up…** under Mail accounts. For iCloud you need an [app-specific password](#get-your-app-specific-password-icloud), the next section shows how to get it.
 4. Add MailBridge to your AI app in the same window.
 
@@ -118,7 +118,7 @@ Remaining risks:
 
 - Prompt injection cannot be ruled out completely. Drafts are created without asking, but never sent without the dialog and Touch ID.
 - Programs that run under your user account can read the mail password from the keychain through the macOS tool `security`, because MailBridge runs inside other apps and reads it the same way. This includes AI apps that may run shell commands. With an app-specific password you can revoke access at any time. If that is too much for an account, do not add it.
-- Updates are loaded over HTTPS and checked for SHA-256, bundle ID, version and signature integrity. Without an Apple developer account there is no publisher signature, so anyone with access to the GitHub account could ship an update.
+- Updates are loaded over HTTPS and checked for SHA-256, bundle ID, version and signature integrity. The app is signed with a Developer ID, but the updater does not check whose it is, and the signing key is stored as a secret in GitHub Actions. Anyone with access to the GitHub account could therefore ship an update.
 
 ## Development
 
@@ -148,7 +148,17 @@ The Xcode Command Line Tools are enough. The app needs macOS 13 or later.
 1. Raise the version in `manifest.json` and `server/index.js` and merge to `main`.
 2. Push a matching tag, e.g. `git tag v1.3.0 && git push origin v1.3.0`.
 
-The GitHub Action (`.github/workflows/release.yml`) then builds app, disk image and extension and publishes them as a release. New users get `MailBridge.dmg`; the built-in updater needs `MailBridge.zip`, so keep both. It stops if tag and version do not match. On pull requests it runs the server tests. Add the label `mac-build` to also build and test the Mac app, and do this once before you merge.
+The GitHub Action (`.github/workflows/release.yml`) then builds app, disk image and extension, signs app and disk image, has Apple notarize them and publishes everything as a release. New users get `MailBridge.dmg`; the built-in updater needs `MailBridge.zip`, so keep both. It stops if tag and version do not match. On pull requests it runs the server tests. Add the label `mac-build` to also build, sign, notarize and test the Mac app, and do this once before you merge.
+
+Signing needs these repository secrets. Without them pull requests build an app with an ad hoc signature, and a release stops.
+
+| Secret | Content |
+|---|---|
+| `DEVELOPER_ID_P12` | "Developer ID Application" certificate with private key, exported as .p12, as Base64 |
+| `DEVELOPER_ID_P12_PASSWORD` | Password of the .p12 file |
+| `NOTARY_KEY` | App Store Connect API team key, content of the .p8 file |
+| `NOTARY_KEY_ID` | Key ID of that key |
+| `NOTARY_ISSUER_ID` | Issuer ID shown above the list of team keys |
 
 ## License
 
